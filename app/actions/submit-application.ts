@@ -10,6 +10,11 @@ import { sendAndLogNotification } from '@/lib/notify';
 import { isUploadedFile, persistUpload } from '@/lib/documents';
 import { addWorkingDays } from '@/lib/working-days';
 import { generateApplicationNumber } from '@/lib/application-number';
+import {
+  isPdfFileName,
+  isWordFileName,
+  normalizeExternalUrl,
+} from '@/lib/panel-documents';
 import type { DocumentType } from '@prisma/client';
 
 const SECRETARIAT_CHECK_DEADLINE_DAYS = 2;
@@ -18,38 +23,6 @@ const MAX_RETRIES_ON_NUMBER_COLLISION = 2;
 type SubmitApplicationResult =
   | { success: true; applicationId: string; applicationNumber: string }
   | { success: false; error: string };
-
-function normalizeUrl(value: FormDataEntryValue | null): string | null {
-  if (typeof value !== 'string' || value.trim().length === 0) return null;
-  let val = value.trim();
-  if (!/^https?:\/\//i.test(val)) {
-    val = `https://${val}`;
-  }
-  try {
-    const url = new URL(val);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-function isWordFile(file: File): boolean {
-  const lower = file.name.toLowerCase();
-  return lower.endsWith('.doc') || lower.endsWith('.docx');
-}
-
-function isPdfFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.pdf');
-}
-
-type PanelUrlField =
-  | 'saintekFormUrl'
-  | 'soshumFormUrl'
-  | 'proposalUrl'
-  | 'leaderStatementUrl'
-  | 'conflictOfInterestUrl'
-  | 'informedConsentUrl'
-  | 'researchInstrumentUrl';
 
 // Milestone 1 — Researcher submits an application with required documents
 // (via direct file upload and/or cloud storage links). Sets the Milestone 2
@@ -93,14 +66,14 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
     const supportingDocuments = formData.getAll('supportingDocuments');
 
     // Cloud URL links (optional if files are uploaded)
-    const proposalUrl = normalizeUrl(formData.get('proposalUrl'));
-    const saintekFormUrl = normalizeUrl(formData.get('saintekFormUrl'));
-    const soshumFormUrl = normalizeUrl(formData.get('soshumFormUrl'));
-    const leaderStatementUrl = normalizeUrl(formData.get('leaderStatementUrl'));
-    const conflictOfInterestUrl = normalizeUrl(formData.get('conflictOfInterestUrl'));
-    const informedConsentUrl = normalizeUrl(formData.get('informedConsentUrl'));
-    const researchInstrumentUrl = normalizeUrl(formData.get('researchInstrumentUrl'));
-    const supportingDocumentUrl = normalizeUrl(formData.get('supportingDocumentUrl'));
+    const proposalUrl = normalizeExternalUrl(formData.get('proposalUrl'));
+    const saintekFormUrl = normalizeExternalUrl(formData.get('saintekFormUrl'));
+    const soshumFormUrl = normalizeExternalUrl(formData.get('soshumFormUrl'));
+    const leaderStatementUrl = normalizeExternalUrl(formData.get('leaderStatementUrl'));
+    const conflictOfInterestUrl = normalizeExternalUrl(formData.get('conflictOfInterestUrl'));
+    const informedConsentUrl = normalizeExternalUrl(formData.get('informedConsentUrl'));
+    const researchInstrumentUrl = normalizeExternalUrl(formData.get('researchInstrumentUrl'));
+    const supportingDocumentUrl = normalizeExternalUrl(formData.get('supportingDocumentUrl'));
 
     // Validate requirement completeness (must have uploaded file OR valid link)
     if (panelType === 'SAINTEK') {
@@ -127,7 +100,7 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
 
     // Validate strict file extensions for all uploaded files
     const applicationFormFile = panelType === 'SAINTEK' ? saintekFormFile : soshumFormFile;
-    if (isUploadedFile(applicationFormFile) && !isWordFile(applicationFormFile)) {
+    if (isUploadedFile(applicationFormFile) && !isWordFileName(applicationFormFile.name)) {
       return {
         success: false,
         error: `Form Aplikasi (${panelType}) harus berformat Word (.doc atau .docx).`,
@@ -144,7 +117,7 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
     ];
 
     for (const { entry, label } of pdfCandidates) {
-      if (isUploadedFile(entry) && !isPdfFile(entry)) {
+      if (isUploadedFile(entry) && !isPdfFileName(entry.name)) {
         return {
           success: false,
           error: `${label} ("${entry.name}") harus berformat PDF (.pdf).`,

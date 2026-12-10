@@ -3,6 +3,15 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { submitApplication } from '@/app/actions/submit-application';
+import {
+  MAX_FILE_SIZE_BYTES,
+  MAX_TOTAL_UPLOAD_BYTES,
+  autoPrefixUrl,
+  formatRequirementHint,
+  getPanelDocumentFields,
+  isValidFormat,
+  type AllowedFormat,
+} from '@/lib/panel-documents';
 
 type PanelType = 'SAINTEK' | 'SOSHUM';
 
@@ -12,141 +21,6 @@ type NewApplicationFormProps = {
   phone: string;
   institution: string;
 };
-
-const MAX_FILE_SIZE_BYTES = 4.5 * 1024 * 1024; // 4.5 MB serverless upload threshold
-const MAX_TOTAL_UPLOAD_BYTES = 4.5 * 1024 * 1024; // 4.5 MB total request payload threshold
-
-type AllowedFormat = 'WORD' | 'PDF';
-
-type PanelDocumentField = {
-  fileInputName: string;
-  urlInputName: string;
-  label: string;
-  format: AllowedFormat;
-  required: boolean;
-  multiple?: boolean;
-};
-
-const SAINTEK_DOCUMENT_FIELDS: PanelDocumentField[] = [
-  {
-    fileInputName: 'saintekForm',
-    urlInputName: 'saintekFormUrl',
-    label: 'Form Aplikasi Saintek (Word)',
-    format: 'WORD',
-    required: true,
-  },
-  {
-    fileInputName: 'proposal',
-    urlInputName: 'proposalUrl',
-    label: 'Proposal Penelitian',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'leaderStatement',
-    urlInputName: 'leaderStatementUrl',
-    label: 'Formulir Pernyataan Ketua Peneliti / Kegiatan Ilmiah',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'conflictOfInterest',
-    urlInputName: 'conflictOfInterestUrl',
-    label: 'Formulir Pernyataan Ketua Peneliti terkait Konflik Kepentingan',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'informedConsent',
-    urlInputName: 'informedConsentUrl',
-    label: 'Lembar Informed Consent (opsional)',
-    format: 'PDF',
-    required: false,
-  },
-  {
-    fileInputName: 'supportingDocuments',
-    urlInputName: 'supportingDocumentUrl',
-    label: 'Dokumen Pendukung (opsional)',
-    format: 'PDF',
-    required: false,
-    multiple: true,
-  },
-];
-
-const SOSHUM_DOCUMENT_FIELDS: PanelDocumentField[] = [
-  {
-    fileInputName: 'soshumForm',
-    urlInputName: 'soshumFormUrl',
-    label: 'Form Aplikasi Telaah Etik (Word)',
-    format: 'WORD',
-    required: true,
-  },
-  {
-    fileInputName: 'proposal',
-    urlInputName: 'proposalUrl',
-    label: 'Proposal Penelitian',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'leaderStatement',
-    urlInputName: 'leaderStatementUrl',
-    label: 'Formulir Pernyataan Ketua Peneliti / Kegiatan Ilmiah',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'conflictOfInterest',
-    urlInputName: 'conflictOfInterestUrl',
-    label: 'Formulir Pernyataan Ketua Peneliti terkait Konflik Kepentingan',
-    format: 'PDF',
-    required: true,
-  },
-  {
-    fileInputName: 'researchInstrument',
-    urlInputName: 'researchInstrumentUrl',
-    label: 'Instrumen Penelitian (opsional)',
-    format: 'PDF',
-    required: false,
-  },
-  {
-    fileInputName: 'informedConsent',
-    urlInputName: 'informedConsentUrl',
-    label: 'Lembar Informed Consent (opsional)',
-    format: 'PDF',
-    required: false,
-  },
-  {
-    fileInputName: 'supportingDocuments',
-    urlInputName: 'supportingDocumentUrl',
-    label: 'Dokumen Pendukung (opsional)',
-    format: 'PDF',
-    required: false,
-    multiple: true,
-  },
-];
-
-function isValidFormat(fileName: string, format: AllowedFormat): boolean {
-  const lower = fileName.toLowerCase();
-  if (format === 'WORD') {
-    return lower.endsWith('.doc') || lower.endsWith('.docx');
-  }
-  return lower.endsWith('.pdf');
-}
-
-function formatRequirementHint(field: PanelDocumentField): string {
-  const reqLabel = field.required ? 'Wajib' : 'Opsional';
-  const extLabel = field.format === 'WORD' ? '.doc / .docx' : '.pdf';
-  const extra = field.multiple ? ', dapat lebih dari satu' : '';
-  return `${reqLabel} (${extLabel}${extra})`;
-}
-
-function autoPrefixUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`;
-}
 
 export function NewApplicationForm({ proposerName, email, phone, institution }: NewApplicationFormProps) {
   const router = useRouter();
@@ -159,7 +33,7 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const activeFields = panelType === 'SAINTEK' ? SAINTEK_DOCUMENT_FIELDS : SOSHUM_DOCUMENT_FIELDS;
+  const activeFields = getPanelDocumentFields(panelType);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>, expectedFormat: AllowedFormat) {
     const files = event.target.files;

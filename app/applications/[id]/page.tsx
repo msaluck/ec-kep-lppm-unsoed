@@ -17,6 +17,7 @@ import { CompleteMeetingForm } from '@/components/applications/actions/complete-
 import { FinalDecisionForm } from '@/components/applications/actions/final-decision-form';
 import { VoteForm } from '@/components/applications/actions/vote-form';
 import { ResubmitRevisionForm } from '@/components/applications/actions/resubmit-revision-form';
+import { ResubmitIncompleteForm } from '@/components/applications/actions/resubmit-incomplete-form';
 import { AddDocumentForm } from '@/components/applications/actions/add-document-form';
 
 const FINAL_DECISION_STATUSES = ['PENDING_FINAL_DECISION', 'REVISION_1_SUBMITTED', 'REVISION_2_SUBMITTED'];
@@ -27,7 +28,7 @@ export default async function ApplicationDetailPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams?: { submitted?: string; revised?: string };
+  searchParams?: { submitted?: string; revised?: string; resubmitted?: string };
 }) {
   const session = await getServerSession(authOptions);
   if (!session?.user) {
@@ -66,7 +67,12 @@ export default async function ApplicationDetailPage({
 
   const deadlineInfo = getCurrentDeadline(application);
   const canManageDocuments =
-    role === 'RESEARCHER' && application.researcherId === userId && application.status === 'SUBMITTED';
+    role === 'RESEARCHER' &&
+    application.researcherId === userId &&
+    (application.status === 'SUBMITTED' || application.status === 'RETURNED_INCOMPLETE');
+  const latestReturnEntry = [...application.statusHistory]
+    .reverse()
+    .find((entry) => entry.toStatus === 'RETURNED_INCOMPLETE');
 
   let actionPanel: React.ReactNode = null;
 
@@ -96,6 +102,29 @@ export default async function ApplicationDetailPage({
     myAssignment?.vote === 'PENDING'
   ) {
     actionPanel = <VoteForm applicationId={application.id} />;
+  } else if (role === 'RESEARCHER' && application.status === 'RETURNED_INCOMPLETE') {
+    actionPanel = (
+      <ResubmitIncompleteForm
+        applicationId={application.id}
+        panelType={application.panelType ?? 'SAINTEK'}
+        returnNotes={latestReturnEntry?.notes}
+        existingUrls={{
+          saintekFormUrl: application.saintekFormUrl,
+          soshumFormUrl: application.soshumFormUrl,
+          proposalUrl: application.proposalUrl,
+          leaderStatementUrl: application.leaderStatementUrl,
+          conflictOfInterestUrl: application.conflictOfInterestUrl,
+          informedConsentUrl: application.informedConsentUrl,
+          researchInstrumentUrl: application.researchInstrumentUrl,
+          supportingDocumentUrl: application.supportingDocumentUrl,
+        }}
+        existingDocuments={application.documents.map((doc) => ({
+          id: doc.id,
+          documentType: doc.documentType,
+          fileName: doc.fileName,
+        }))}
+      />
+    );
   } else if (role === 'RESEARCHER' && application.status === 'REVISION_REQUIRED') {
     actionPanel = <ResubmitRevisionForm applicationId={application.id} round={application.revisionRound} />;
   }
@@ -117,6 +146,21 @@ export default async function ApplicationDetailPage({
         </div>
       )}
 
+      {searchParams?.resubmitted === '1' && (
+        <div className="alert success mb-6 flex items-start gap-3 p-4 rounded-xl border border-(--success) bg-(--success-bg) shadow-xs">
+          <svg className="h-6 w-6 text-(--success) shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <div>
+            <h3 className="text-base font-bold text-(--success)">Berkas Berhasil Diajukan Kembali!</h3>
+            <p className="text-sm text-(--success)/90 mt-1 leading-relaxed">
+              Kelengkapan berkas untuk aplikasi <strong>{application.applicationNumber}</strong> telah dikirim ulang ke
+              Sekretariat KEP untuk pemeriksaan ulang (maksimal 2 hari kerja).
+            </p>
+          </div>
+        </div>
+      )}
+
       {searchParams?.revised === '1' && (
         <div className="alert success mb-6 flex items-start gap-3 p-4 rounded-xl border border-(--success) bg-(--success-bg) shadow-xs">
           <svg className="h-6 w-6 text-(--success) shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -127,6 +171,25 @@ export default async function ApplicationDetailPage({
             <p className="text-sm text-(--success)/90 mt-1 leading-relaxed">
               Berkas perbaikan untuk nomor aplikasi <strong>{application.applicationNumber}</strong> telah berhasil disimpan.
               Ketua KEP dan tim penelaah akan segera meninjau kembali perbaikan Anda.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {role === 'RESEARCHER' && application.status === 'RETURNED_INCOMPLETE' && (
+        <div className="alert error mb-6 flex items-start gap-3 p-4 rounded-xl border border-(--error) bg-(--error-bg) shadow-xs">
+          <div>
+            <h3 className="text-base font-bold text-(--error)">
+              Berkas Dikembalikan oleh Sekretariat (Tidak Lengkap)
+            </h3>
+            {latestReturnEntry?.notes && (
+              <p className="text-sm text-(--text) mt-1 whitespace-pre-line">
+                <strong>Catatan Sekretariat:</strong> {latestReturnEntry.notes}
+              </p>
+            )}
+            <p className="text-xs text-(--muted) mt-1.5 leading-relaxed">
+              Silakan unggah ulang atau lengkapi berkas pada panel <strong>Lengkapi &amp; Ajukan Kembali ke Sekretariat</strong>{' '}
+              di bawah ini, lalu tekan tombol kirim ulang.
             </p>
           </div>
         </div>
@@ -281,7 +344,7 @@ export default async function ApplicationDetailPage({
         <DocumentsList documents={application.documents} deletable={canManageDocuments} />
       </div>
 
-      {canManageDocuments && <AddDocumentForm applicationId={application.id} />}
+      {canManageDocuments && <AddDocumentForm applicationId={application.id} panelType={application.panelType} />}
 
       <div className="card">
         <h2>Riwayat Status</h2>

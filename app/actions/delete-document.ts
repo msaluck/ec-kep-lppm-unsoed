@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { deleteFile } from '@/lib/storage';
+import { getUrlFieldForDocumentType } from '@/lib/panel-documents';
 
 const DeleteDocumentInput = z.object({
   documentId: z.string().min(1),
@@ -13,9 +14,9 @@ const DeleteDocumentInput = z.object({
 
 type DeleteDocumentResult = { success: true } | { success: false; error: string };
 
-// Lets the owning researcher remove a document they uploaded by mistake,
-// but only before the Secretariat has acted (status SUBMITTED) - once
-// review has started, the document set is what was actually reviewed.
+// Lets the owning researcher remove a document they uploaded by mistake
+// while awaiting Secretariat completeness check (SUBMITTED) or after being
+// returned incomplete (RETURNED_INCOMPLETE).
 export async function deleteDocument(
   input: z.infer<typeof DeleteDocumentInput>,
 ): Promise<DeleteDocumentResult> {
@@ -39,26 +40,51 @@ export async function deleteDocument(
   if (document.application.researcherId !== session.user.id) {
     return { success: false, error: 'You may only manage documents on your own application.' };
   }
-  if (document.application.status !== 'SUBMITTED') {
+  if (document.application.status !== 'SUBMITTED' && document.application.status !== 'RETURNED_INCOMPLETE') {
     return {
       success: false,
-      error: 'Documents can only be changed while the application is awaiting the Secretariat\'s completeness check.',
+      error:
+        'Dokumen hanya dapat dihapus saat menunggu pemeriksaan Sekretariat atau ketika dikembalikan untuk dilengkapi.',
     };
   }
 
-  if (document.documentType === 'RESEARCH_PROTOCOL') {
+  if (document.documentType === 'RESEARCH_PROTOCOL' && document.application.status === 'SUBMITTED') {
     const protocolCount = await prisma.document.count({
       where: { applicationId: document.applicationId, documentType: 'RESEARCH_PROTOCOL' },
     });
-    if (protocolCount <= 1) {
+    if (protocolCount <= 1 && !document.application.proposalUrl?.startsWith('http')) {
       return {
         success: false,
-        error: 'Cannot delete the only Research Protocol on file - upload a replacement first.',
+        error: 'Tidak dapat menghapus satu-satunya Proposal Penelitian — unggah berkas pengganti terlebih dahulu.',
       };
     }
   }
 
-  await prisma.document.delete({ where: { id: document.id } });
+  const urlField = getUrlFieldForDocumentType(document.documentType, document.application.panelType);
+  const currentUrlValue = urlField ? document.application[urlField] : null;
+  const deletedDocUrl = `/api/documents/${document.id}`;
+  const shouldSyncUrl =
+    Boolean(urlField) && (currentUrlValue === deletedDocUrl || currentUrlValue === document.filePath);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.document.delete({ where: { id: document.id } });
+
+    if (shouldSyncUrl && urlField) {
+      const replacement = await tx.document.findFirst({
+        where: { applicationId: document.applicationId, documentType: document.documentType },
+        orderBy: { uploadedAt: 'desc' },
+      });
+      const nextUrl = replacement
+        ? replacement.filePath.startsWith('http://') || replacement.filePath.startsWith('https://')
+          ? replacement.filePath
+          : `/api/documents/${replacement.id}`
+        : null;
+      await tx.application.update({
+        where: { id: document.applicationId },
+        data: { [urlField]: nextUrl },
+      });
+    }
+  });
 
   try {
     await deleteFile(document.filePath);
