@@ -33,6 +33,15 @@ function normalizeUrl(value: FormDataEntryValue | null): string | null {
   }
 }
 
+function isWordFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return lower.endsWith('.doc') || lower.endsWith('.docx');
+}
+
+function isPdfFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.pdf');
+}
+
 type PanelUrlField =
   | 'saintekFormUrl'
   | 'soshumFormUrl'
@@ -94,31 +103,52 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
     const supportingDocumentUrl = normalizeUrl(formData.get('supportingDocumentUrl'));
 
     // Validate requirement completeness (must have uploaded file OR valid link)
-    if (!isUploadedFile(proposalFile) && !proposalUrl) {
-      return { success: false, error: 'Proposal Penelitian wajib diunggah atau dicantumkan tautannya.' };
-    }
-
     if (panelType === 'SAINTEK') {
       if (!isUploadedFile(saintekFormFile) && !saintekFormUrl) {
-        return { success: false, error: 'Formulir Aplikasi Saintek (Word) wajib diunggah atau dicantumkan tautannya.' };
+        return { success: false, error: 'Form Aplikasi Saintek (Word) wajib diunggah atau dicantumkan tautannya.' };
       }
     } else {
       if (!isUploadedFile(soshumFormFile) && !soshumFormUrl) {
-        return { success: false, error: 'Formulir Aplikasi Telaah Etik (Word) wajib diunggah atau dicantumkan tautannya.' };
+        return { success: false, error: 'Form Aplikasi Telaah Etik (Word) wajib diunggah atau dicantumkan tautannya.' };
       }
     }
 
+    if (!isUploadedFile(proposalFile) && !proposalUrl) {
+      return { success: false, error: 'Proposal Penelitian (PDF) wajib diunggah atau dicantumkan tautannya.' };
+    }
+
     if (!isUploadedFile(leaderStatementFile) && !leaderStatementUrl) {
-      return { success: false, error: 'Formulir Pernyataan Ketua Peneliti wajib diunggah atau dicantumkan tautannya.' };
+      return { success: false, error: 'Formulir Pernyataan Ketua Peneliti (PDF) wajib diunggah atau dicantumkan tautannya.' };
     }
 
     if (!isUploadedFile(conflictOfInterestFile) && !conflictOfInterestUrl) {
-      return { success: false, error: 'Formulir Pernyataan Konflik Kepentingan wajib diunggah atau dicantumkan tautannya.' };
+      return { success: false, error: 'Formulir Pernyataan Konflik Kepentingan (PDF) wajib diunggah atau dicantumkan tautannya.' };
     }
 
-    if (panelType === 'SOSHUM') {
-      if (!isUploadedFile(researchInstrumentFile) && !researchInstrumentUrl) {
-        return { success: false, error: 'Instrumen Penelitian wajib diunggah atau dicantumkan tautannya.' };
+    // Validate strict file extensions for all uploaded files
+    const applicationFormFile = panelType === 'SAINTEK' ? saintekFormFile : soshumFormFile;
+    if (isUploadedFile(applicationFormFile) && !isWordFile(applicationFormFile)) {
+      return {
+        success: false,
+        error: `Form Aplikasi (${panelType}) harus berformat Word (.doc atau .docx).`,
+      };
+    }
+
+    const pdfCandidates: Array<{ entry: FormDataEntryValue | null; label: string }> = [
+      { entry: proposalFile, label: 'Proposal Penelitian' },
+      { entry: leaderStatementFile, label: 'Formulir Pernyataan Ketua Peneliti' },
+      { entry: conflictOfInterestFile, label: 'Formulir Pernyataan Konflik Kepentingan' },
+      { entry: informedConsentFile, label: 'Lembar Informed Consent' },
+      ...(panelType === 'SOSHUM' ? [{ entry: researchInstrumentFile, label: 'Instrumen Penelitian' }] : []),
+      ...supportingDocuments.map((entry) => ({ entry, label: 'Dokumen Pendukung' })),
+    ];
+
+    for (const { entry, label } of pdfCandidates) {
+      if (isUploadedFile(entry) && !isPdfFile(entry)) {
+        return {
+          success: false,
+          error: `${label} ("${entry.name}") harus berformat PDF (.pdf).`,
+        };
       }
     }
 

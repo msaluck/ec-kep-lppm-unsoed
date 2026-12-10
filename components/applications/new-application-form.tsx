@@ -16,6 +16,131 @@ type NewApplicationFormProps = {
 const MAX_FILE_SIZE_BYTES = 4.5 * 1024 * 1024; // 4.5 MB serverless upload threshold
 const MAX_TOTAL_UPLOAD_BYTES = 4.5 * 1024 * 1024; // 4.5 MB total request payload threshold
 
+type AllowedFormat = 'WORD' | 'PDF';
+
+type PanelDocumentField = {
+  fileInputName: string;
+  urlInputName: string;
+  label: string;
+  format: AllowedFormat;
+  required: boolean;
+  multiple?: boolean;
+};
+
+const SAINTEK_DOCUMENT_FIELDS: PanelDocumentField[] = [
+  {
+    fileInputName: 'saintekForm',
+    urlInputName: 'saintekFormUrl',
+    label: 'Form Aplikasi Saintek (Word)',
+    format: 'WORD',
+    required: true,
+  },
+  {
+    fileInputName: 'proposal',
+    urlInputName: 'proposalUrl',
+    label: 'Proposal Penelitian',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'leaderStatement',
+    urlInputName: 'leaderStatementUrl',
+    label: 'Formulir Pernyataan Ketua Peneliti / Kegiatan Ilmiah',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'conflictOfInterest',
+    urlInputName: 'conflictOfInterestUrl',
+    label: 'Formulir Pernyataan Ketua Peneliti terkait Konflik Kepentingan',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'informedConsent',
+    urlInputName: 'informedConsentUrl',
+    label: 'Lembar Informed Consent (opsional)',
+    format: 'PDF',
+    required: false,
+  },
+  {
+    fileInputName: 'supportingDocuments',
+    urlInputName: 'supportingDocumentUrl',
+    label: 'Dokumen Pendukung (opsional)',
+    format: 'PDF',
+    required: false,
+    multiple: true,
+  },
+];
+
+const SOSHUM_DOCUMENT_FIELDS: PanelDocumentField[] = [
+  {
+    fileInputName: 'soshumForm',
+    urlInputName: 'soshumFormUrl',
+    label: 'Form Aplikasi Telaah Etik (Word)',
+    format: 'WORD',
+    required: true,
+  },
+  {
+    fileInputName: 'proposal',
+    urlInputName: 'proposalUrl',
+    label: 'Proposal Penelitian',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'leaderStatement',
+    urlInputName: 'leaderStatementUrl',
+    label: 'Formulir Pernyataan Ketua Peneliti / Kegiatan Ilmiah',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'conflictOfInterest',
+    urlInputName: 'conflictOfInterestUrl',
+    label: 'Formulir Pernyataan Ketua Peneliti terkait Konflik Kepentingan',
+    format: 'PDF',
+    required: true,
+  },
+  {
+    fileInputName: 'researchInstrument',
+    urlInputName: 'researchInstrumentUrl',
+    label: 'Instrumen Penelitian (opsional)',
+    format: 'PDF',
+    required: false,
+  },
+  {
+    fileInputName: 'informedConsent',
+    urlInputName: 'informedConsentUrl',
+    label: 'Lembar Informed Consent (opsional)',
+    format: 'PDF',
+    required: false,
+  },
+  {
+    fileInputName: 'supportingDocuments',
+    urlInputName: 'supportingDocumentUrl',
+    label: 'Dokumen Pendukung (opsional)',
+    format: 'PDF',
+    required: false,
+    multiple: true,
+  },
+];
+
+function isValidFormat(fileName: string, format: AllowedFormat): boolean {
+  const lower = fileName.toLowerCase();
+  if (format === 'WORD') {
+    return lower.endsWith('.doc') || lower.endsWith('.docx');
+  }
+  return lower.endsWith('.pdf');
+}
+
+function formatRequirementHint(field: PanelDocumentField): string {
+  const reqLabel = field.required ? 'Wajib' : 'Opsional';
+  const extLabel = field.format === 'WORD' ? '.doc / .docx' : '.pdf';
+  const extra = field.multiple ? ', dapat lebih dari satu' : '';
+  return `${reqLabel} (${extLabel}${extra})`;
+}
+
 function autoPrefixUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
@@ -34,12 +159,24 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+  const activeFields = panelType === 'SAINTEK' ? SAINTEK_DOCUMENT_FIELDS : SOSHUM_DOCUMENT_FIELDS;
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>, expectedFormat: AllowedFormat) {
     const files = event.target.files;
     if (!files || files.length === 0) return;
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
+      if (!isValidFormat(file.name, expectedFormat)) {
+        setError(
+          expectedFormat === 'WORD'
+            ? `Berkas "${file.name}" harus berformat Word (.doc atau .docx).`
+            : `Berkas "${file.name}" harus berformat PDF (.pdf).`,
+        );
+        event.target.value = '';
+        topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
+        return;
+      }
       if (file.size > MAX_FILE_SIZE_BYTES) {
         setError(
           `Ukuran berkas "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)}MB) melebihi batas 4.5MB untuk unggah langsung. Harap kompres berkas Anda atau gunakan kolom tautan Google Drive / Cloud storage pada kolom di bawahnya.`,
@@ -64,20 +201,10 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
       const formData = new FormData(formRef.current);
 
       // Pre-normalize URL fields in FormData before sending to server action
-      const urlFields = [
-        'proposalUrl',
-        'saintekFormUrl',
-        'soshumFormUrl',
-        'leaderStatementUrl',
-        'conflictOfInterestUrl',
-        'informedConsentUrl',
-        'researchInstrumentUrl',
-        'supportingDocumentUrl',
-      ];
-      for (const field of urlFields) {
-        const val = formData.get(field);
+      for (const field of activeFields) {
+        const val = formData.get(field.urlInputName);
         if (typeof val === 'string' && val.trim().length > 0) {
-          formData.set(field, autoPrefixUrl(val));
+          formData.set(field.urlInputName, autoPrefixUrl(val));
         }
       }
 
@@ -91,18 +218,31 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
       // Helper check for uploaded file
       const hasFile = (val: FormDataEntryValue | null) => val instanceof File && val.size > 0;
 
-      // Check all uploaded files for 4.5MB limit per file and total
+      // Validate file formats, individual size, and total upload payload
       let totalUploadBytes = 0;
-      for (const [, value] of formData.entries()) {
-        if (value instanceof File && value.size > 0) {
-          totalUploadBytes += value.size;
-          if (value.size > MAX_FILE_SIZE_BYTES) {
-            setError(
-              `Ukuran berkas "${value.name}" (${(value.size / (1024 * 1024)).toFixed(1)}MB) melebihi batas 4.5MB. Silakan kompres berkas terlebih dahulu atau gunakan tautan Google Drive / Cloud.`,
-            );
-            setIsSubmitting(false);
-            topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-            return;
+      for (const field of activeFields) {
+        const entries = formData.getAll(field.fileInputName);
+        for (const entry of entries) {
+          if (entry instanceof File && entry.size > 0) {
+            if (!isValidFormat(entry.name, field.format)) {
+              setError(
+                field.format === 'WORD'
+                  ? `Berkas "${entry.name}" pada ${field.label} harus berformat Word (.doc / .docx).`
+                  : `Berkas "${entry.name}" pada ${field.label} harus berformat PDF (.pdf).`,
+              );
+              setIsSubmitting(false);
+              topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
+              return;
+            }
+            if (entry.size > MAX_FILE_SIZE_BYTES) {
+              setError(
+                `Ukuran berkas "${entry.name}" (${(entry.size / (1024 * 1024)).toFixed(1)}MB) melebihi batas 4.5MB. Silakan kompres berkas terlebih dahulu atau gunakan tautan Google Drive / Cloud.`,
+              );
+              setIsSubmitting(false);
+              topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
+              return;
+            }
+            totalUploadBytes += entry.size;
           }
         }
       }
@@ -116,53 +256,13 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
         return;
       }
 
-      // Validate required documents (must have file OR valid URL)
-      const hasProposal = hasFile(formData.get('proposal')) || Boolean(formData.get('proposalUrl'));
-      if (!hasProposal) {
-        setError('Proposal Penelitian wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
-        setIsSubmitting(false);
-        topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-        return;
-      }
-
-      if (panelType === 'SAINTEK') {
-        const hasSaintekForm = hasFile(formData.get('saintekForm')) || Boolean(formData.get('saintekFormUrl'));
-        if (!hasSaintekForm) {
-          setError('Formulir Aplikasi Saintek (Word) wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
-          setIsSubmitting(false);
-          topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-          return;
-        }
-      } else {
-        const hasSoshumForm = hasFile(formData.get('soshumForm')) || Boolean(formData.get('soshumFormUrl'));
-        if (!hasSoshumForm) {
-          setError('Formulir Aplikasi Telaah Etik (Word) wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
-          setIsSubmitting(false);
-          topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-          return;
-        }
-      }
-
-      const hasLeaderStatement = hasFile(formData.get('leaderStatement')) || Boolean(formData.get('leaderStatementUrl'));
-      if (!hasLeaderStatement) {
-        setError('Formulir Pernyataan Ketua Peneliti wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
-        setIsSubmitting(false);
-        topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-        return;
-      }
-
-      const hasConflict = hasFile(formData.get('conflictOfInterest')) || Boolean(formData.get('conflictOfInterestUrl'));
-      if (!hasConflict) {
-        setError('Formulir Pernyataan Konflik Kepentingan wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
-        setIsSubmitting(false);
-        topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
-        return;
-      }
-
-      if (panelType === 'SOSHUM') {
-        const hasInstrument = hasFile(formData.get('researchInstrument')) || Boolean(formData.get('researchInstrumentUrl'));
-        if (!hasInstrument) {
-          setError('Instrumen Penelitian wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.');
+      // Validate required documents (must have uploaded file OR valid URL)
+      for (const field of activeFields) {
+        if (!field.required) continue;
+        const hasUploaded = formData.getAll(field.fileInputName).some((entry) => hasFile(entry));
+        const hasUrl = Boolean(formData.get(field.urlInputName));
+        if (!hasUploaded && !hasUrl) {
+          setError(`${field.label} wajib diunggah berkasnya atau dicantumkan tautan Google Drive / Cloud.`);
           setIsSubmitting(false);
           topAlertRef.current?.scrollIntoView({ behavior: 'smooth' });
           return;
@@ -253,7 +353,15 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
             <label htmlFor="panelType">
               Jenis Panel <span className="text-(--error)">*</span>
             </label>
-            <select id="panelType" name="panelType" value={panelType} onChange={(e) => setPanelType(e.target.value as PanelType)}>
+            <select
+              id="panelType"
+              name="panelType"
+              value={panelType}
+              onChange={(e) => {
+                setPanelType(e.target.value as PanelType);
+                setError(null);
+              }}
+            >
               <option value="SAINTEK">Panel Sains dan Teknologi</option>
               <option value="SOSHUM">Panel Sosial dan Humaniora</option>
             </select>
@@ -311,281 +419,52 @@ export function NewApplicationForm({ proposerName, email, phone, institution }: 
             Kelengkapan {panelType === 'SAINTEK' ? 'Panel Sains dan Teknologi' : 'Panel Sosial dan Humaniora'}
           </h2>
           <p className="text-xs text-(--muted) mt-1.5 mb-5">
-            Lengkapi berkas persyaratan berikut. Anda dapat <strong>mengunggah berkas secara langsung</strong> (PDF/Word, maks. 25 MB) atau mencantumkan tautan Google Drive / Cloud storage jika berkas berukuran besar.
+            Lengkapi berkas persyaratan berikut sesuai format yang ditentukan. Anda dapat{' '}
+            <strong>mengunggah berkas secara langsung</strong> (maks. 4.5 MB) atau mencantumkan tautan Google Drive /
+            Cloud storage sebagai alternatif jika berkas berukuran besar.
           </p>
 
-          {/* 1. Proposal (Wajib untuk SAINTEK & SOSHUM) */}
-          <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-            <label htmlFor="proposal" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-              <span>1. Proposal Penelitian <span className="text-(--error)">*</span></span>
-              <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.pdf / .doc / .docx)</span>
-            </label>
-            <div className="mt-2 space-y-2">
-              <input
-                id="proposal"
-                name="proposal"
-                type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={handleFileChange}
-              />
-              <input
-                id="proposalUrl"
-                name="proposalUrl"
-                type="text"
-                placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
-                onBlur={(e) => {
-                  if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 2. Form Aplikasi (Word) (Wajib untuk SAINTEK & SOSHUM) */}
-          {panelType === 'SAINTEK' ? (
-            <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-              <label htmlFor="saintekForm" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                <span>2. Form Aplikasi (Word) <span className="text-(--error)">*</span></span>
-                <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.doc / .docx / .pdf)</span>
+          {activeFields.map((field, index) => (
+            <div
+              key={`${panelType}-${field.fileInputName}`}
+              className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4"
+            >
+              <label
+                htmlFor={field.fileInputName}
+                className="text-sm font-semibold text-(--text) flex items-center justify-between gap-2"
+              >
+                <span>
+                  {index + 1}. {field.label} {field.required && <span className="text-(--error)">*</span>}
+                </span>
+                <span className="text-[0.7rem] text-(--muted) font-normal shrink-0">
+                  {formatRequirementHint(field)}
+                </span>
               </label>
               <div className="mt-2 space-y-2">
                 <input
-                  id="saintekForm"
-                  name="saintekForm"
+                  id={field.fileInputName}
+                  name={field.fileInputName}
                   type="file"
-                  accept=".doc,.docx,.pdf"
-                  onChange={handleFileChange}
+                  multiple={field.multiple}
+                  accept={field.format === 'WORD' ? '.doc,.docx' : '.pdf'}
+                  onChange={(e) => handleFileChange(e, field.format)}
                 />
                 <input
-                  id="saintekFormUrl"
-                  name="saintekFormUrl"
+                  id={field.urlInputName}
+                  name={field.urlInputName}
                   type="text"
-                  placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
+                  placeholder={
+                    field.required
+                      ? 'Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)'
+                      : 'Atau tautan Google Drive / Cloud (opsional)'
+                  }
                   onBlur={(e) => {
                     if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
                   }}
                 />
               </div>
             </div>
-          ) : (
-            <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-              <label htmlFor="soshumForm" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                <span>2. Form Aplikasi (Word) <span className="text-(--error)">*</span></span>
-                <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.doc / .docx / .pdf)</span>
-              </label>
-              <div className="mt-2 space-y-2">
-                <input
-                  id="soshumForm"
-                  name="soshumForm"
-                  type="file"
-                  accept=".doc,.docx,.pdf"
-                  onChange={handleFileChange}
-                />
-                <input
-                  id="soshumFormUrl"
-                  name="soshumFormUrl"
-                  type="text"
-                  placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
-                  onBlur={(e) => {
-                    if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* 3. Formulir Pernyataan Ketua (Wajib untuk SAINTEK & SOSHUM) */}
-          <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-            <label htmlFor="leaderStatement" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-              <span>3. Formulir Pernyataan Ketua Peneliti / Kegiatan Ilmiah <span className="text-(--error)">*</span></span>
-              <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.pdf / .doc / .docx)</span>
-            </label>
-            <div className="mt-2 space-y-2">
-              <input
-                id="leaderStatement"
-                name="leaderStatement"
-                type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={handleFileChange}
-              />
-              <input
-                id="leaderStatementUrl"
-                name="leaderStatementUrl"
-                type="text"
-                placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
-                onBlur={(e) => {
-                  if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 4. Formulir Pernyataan Ketua Peneliti terkait Konflik kepentingan (Wajib untuk SAINTEK & SOSHUM) */}
-          <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-            <label htmlFor="conflictOfInterest" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-              <span>4. Formulir Pernyataan Ketua Peneliti terkait Konflik Kepentingan <span className="text-(--error)">*</span></span>
-              <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.pdf / .doc / .docx)</span>
-            </label>
-            <div className="mt-2 space-y-2">
-              <input
-                id="conflictOfInterest"
-                name="conflictOfInterest"
-                type="file"
-                accept=".pdf,.doc,.docx"
-                onChange={handleFileChange}
-              />
-              <input
-                id="conflictOfInterestUrl"
-                name="conflictOfInterestUrl"
-                type="text"
-                placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
-                onBlur={(e) => {
-                  if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* SAINTEK Items 5 & 6 */}
-          {panelType === 'SAINTEK' && (
-            <>
-              {/* 5. Dokumen Pendukung (opsional) */}
-              <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-                <label htmlFor="supportingDocuments" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                  <span>5. Dokumen Pendukung (opsional)</span>
-                  <span className="text-[0.7rem] text-(--muted) font-normal">Opsional (dapat lebih dari satu)</span>
-                </label>
-                <div className="mt-2 space-y-2">
-                  <input
-                    id="supportingDocuments"
-                    name="supportingDocuments"
-                    type="file"
-                    multiple
-                    accept=".pdf,.doc,.docx"
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    id="supportingDocumentUrl"
-                    name="supportingDocumentUrl"
-                    type="text"
-                    placeholder="Atau tautan Google Drive / Cloud (opsional)"
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* 6. Informed Consent (opsional) */}
-              <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-                <label htmlFor="informedConsent" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                  <span>6. Lembar Informed Consent (opsional)</span>
-                  <span className="text-[0.7rem] text-(--muted) font-normal">Opsional (.pdf / .doc / .docx)</span>
-                </label>
-                <div className="mt-2 space-y-2">
-                  <input
-                    id="informedConsent"
-                    name="informedConsent"
-                    type="file"
-                    accept=".pdf,.doc,.docx"
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    id="informedConsentUrl"
-                    name="informedConsentUrl"
-                    type="text"
-                    placeholder="Atau tautan Google Drive / Cloud (opsional)"
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* SOSHUM Items 5, 6, 7 */}
-          {panelType === 'SOSHUM' && (
-            <>
-              {/* 5. Informed Consent (opsional) */}
-              <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-                <label htmlFor="informedConsent" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                  <span>5. Lembar Informed Consent (opsional)</span>
-                  <span className="text-[0.7rem] text-(--muted) font-normal">Opsional (.pdf / .doc / .docx)</span>
-                </label>
-                <div className="mt-2 space-y-2">
-                  <input
-                    id="informedConsent"
-                    name="informedConsent"
-                    type="file"
-                    accept=".pdf,.doc,.docx"
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    id="informedConsentUrl"
-                    name="informedConsentUrl"
-                    type="text"
-                    placeholder="Atau tautan Google Drive / Cloud (opsional)"
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* 6. Dokumen Pendukung (opsional) */}
-              <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-                <label htmlFor="supportingDocuments" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                  <span>6. Dokumen Pendukung (opsional)</span>
-                  <span className="text-[0.7rem] text-(--muted) font-normal">Opsional (dapat lebih dari satu)</span>
-                </label>
-                <div className="mt-2 space-y-2">
-                  <input
-                    id="supportingDocuments"
-                    name="supportingDocuments"
-                    type="file"
-                    multiple
-                    accept=".pdf,.doc,.docx"
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    id="supportingDocumentUrl"
-                    name="supportingDocumentUrl"
-                    type="text"
-                    placeholder="Atau tautan Google Drive / Cloud (opsional)"
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* 7. Instrumen Penelitian (Wajib untuk SOSHUM) */}
-              <div className="field rounded-xl border border-(--border) bg-(--surface) p-4 mb-4">
-                <label htmlFor="researchInstrument" className="text-sm font-semibold text-(--text) flex items-center justify-between">
-                  <span>7. Instrumen Penelitian <span className="text-(--error)">*</span></span>
-                  <span className="text-[0.7rem] text-(--muted) font-normal">Wajib (.pdf / .doc / .docx)</span>
-                </label>
-                <div className="mt-2 space-y-2">
-                  <input
-                    id="researchInstrument"
-                    name="researchInstrument"
-                    type="file"
-                    accept=".pdf,.doc,.docx"
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    id="researchInstrumentUrl"
-                    name="researchInstrumentUrl"
-                    type="text"
-                    placeholder="Atau tautan Google Drive / Cloud (opsional jika berkas sudah diunggah)"
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) e.target.value = autoPrefixUrl(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
+          ))}
         </div>
 
         {/* Bottom Error & Success Notification (Visible right above submit button) */}

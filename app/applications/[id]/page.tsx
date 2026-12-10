@@ -213,7 +213,7 @@ export default async function ApplicationDetailPage({
             {application.researchInstrumentUrl && (
               <li>
                 <a href={application.researchInstrumentUrl} target="_blank" rel="noreferrer">
-                  Instrumen Penelitian
+                  Instrumen Penelitian (Pdf)
                 </a>
               </li>
             )}
