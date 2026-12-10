@@ -1,123 +1,168 @@
 'use server';
 
-import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
 import { getServerSession } from 'next-auth';
 import { revalidatePath } from 'next/cache';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { sendAndLogNotification } from '@/lib/notify';
 import { addWorkingDays } from '@/lib/working-days';
+import { isUploadedFile, persistUpload } from '@/lib/documents';
+import { isPdfFileName, isWordFileName } from '@/lib/panel-documents';
 
 const FINAL_DECISION_DEADLINE_DAYS = 5; // Milestone 5 clock, started once all reviewers have voted
 
-const SubmitReviewVoteInput = z.object({
-  applicationId: z.string().min(1),
-  vote: z.enum(['AGREE', 'DISAGREE']),
-  comments: z.string().max(2000).optional(),
-});
-
 type SubmitReviewVoteResult = { success: true; reviewComplete: boolean } | { success: false; error: string };
 
-// Milestone 4 (Expedited track) — a single reviewer casts Agree/Disagree.
+// Milestone 4 (Expedited track) — a single reviewer casts Agree/Disagree,
+// optionally attaching comments and a completed review document.
 // Once every assigned reviewer has voted, the application automatically
 // advances to PENDING_FINAL_DECISION and starts the Milestone 5 clock
 // (5 working days) for the Chairman's final decision.
-export async function submitReviewVote(
-  input: z.infer<typeof SubmitReviewVoteInput>,
-): Promise<SubmitReviewVoteResult> {
-  const session = await getServerSession(authOptions);
-  const sessionUser = session?.user;
+export async function submitReviewVote(formData: FormData): Promise<SubmitReviewVoteResult> {
+  try {
+    const session = await getServerSession(authOptions);
+    const sessionUser = session?.user;
 
-  if (!sessionUser?.id || sessionUser.role !== 'REVIEWER') {
-    return { success: false, error: 'Unauthorized: only an assigned Review Team member may vote.' };
-  }
+    if (!sessionUser?.id || sessionUser.role !== 'REVIEWER') {
+      return { success: false, error: 'Unauthorized: only an assigned Review Team member may vote.' };
+    }
 
-  const parsed = SubmitReviewVoteInput.safeParse(input);
-  if (!parsed.success) {
-    return { success: false, error: 'Invalid input.' };
-  }
-  const { applicationId, vote, comments } = parsed.data;
+    const applicationId = formData.get('applicationId');
+    const voteRaw = formData.get('vote');
+    const commentsRaw = formData.get('comments');
+    const reviewDocument = formData.get('reviewDocument');
 
-  const application = await prisma.application.findUnique({
-    where: { id: applicationId },
-    include: { chairman: { select: { id: true, name: true, email: true } } },
-  });
-  if (!application) {
-    return { success: false, error: 'Application not found.' };
-  }
-  if (application.status !== 'EXPEDITED_ASSIGNED' && application.status !== 'EXPEDITED_REVIEWING') {
+    if (typeof applicationId !== 'string' || applicationId.length === 0) {
+      return { success: false, error: 'Missing applicationId.' };
+    }
+    if (voteRaw !== 'AGREE' && voteRaw !== 'DISAGREE') {
+      return { success: false, error: 'Pilihan suara telaah tidak valid.' };
+    }
+    const vote = voteRaw;
+    const comments =
+      typeof commentsRaw === 'string' && commentsRaw.trim().length > 0 ? commentsRaw.trim().slice(0, 2000) : undefined;
+
+    if (isUploadedFile(reviewDocument)) {
+      if (!isPdfFileName(reviewDocument.name) && !isWordFileName(reviewDocument.name)) {
+        return {
+          success: false,
+          error: `Dokumen hasil telaah ("${reviewDocument.name}") harus berformat PDF (.pdf) atau Word (.doc / .docx).`,
+        };
+      }
+    }
+
+    const application = await prisma.application.findUnique({
+      where: { id: applicationId },
+      include: { chairman: { select: { id: true, name: true, email: true } } },
+    });
+    if (!application) {
+      return { success: false, error: 'Application not found.' };
+    }
+    if (application.status !== 'EXPEDITED_ASSIGNED' && application.status !== 'EXPEDITED_REVIEWING') {
+      return {
+        success: false,
+        error: `Application is not currently open for review voting (current status: ${application.status}).`,
+      };
+    }
+
+    const assignment = await prisma.reviewAssignment.findUnique({
+      where: { applicationId_reviewerId: { applicationId, reviewerId: sessionUser.id } },
+    });
+    if (!assignment) {
+      return { success: false, error: 'You are not an assigned reviewer for this application.' };
+    }
+    if (assignment.vote !== 'PENDING') {
+      return { success: false, error: 'You have already submitted your vote for this application.' };
+    }
+
+    const persistedDoc = isUploadedFile(reviewDocument)
+      ? await persistUpload(reviewDocument, application.applicationNumber, 'REVIEW_DOCUMENT')
+      : null;
+
+    const now = new Date();
+
+    const { allVoted: reviewComplete, finalDecisionDeadline } = await prisma.$transaction(
+      async (tx) => {
+        await tx.reviewAssignment.update({
+          where: { id: assignment.id },
+          data: { vote, comments, votedAt: now },
+        });
+
+        if (persistedDoc) {
+          await tx.document.create({
+            data: {
+              id: randomUUID(),
+              applicationId: application.id,
+              documentType: persistedDoc.documentType,
+              fileName: persistedDoc.fileName,
+              filePath: persistedDoc.filePath,
+              fileSize: persistedDoc.fileSize,
+              mimeType: persistedDoc.mimeType,
+              revisionRound: application.revisionRound,
+              uploadedById: sessionUser.id,
+            },
+          });
+        }
+
+        if (application.status === 'EXPEDITED_ASSIGNED') {
+          await tx.application.update({
+            where: { id: application.id },
+            data: { status: 'EXPEDITED_REVIEWING' },
+          });
+        }
+
+        const remainingVotes = await tx.reviewAssignment.count({
+          where: { applicationId, vote: 'PENDING' },
+        });
+        const allVoted = remainingVotes === 0;
+        let deadline: Date | null = null;
+
+        if (allVoted) {
+          deadline = addWorkingDays(now, FINAL_DECISION_DEADLINE_DAYS);
+          await tx.application.update({
+            where: { id: application.id },
+            data: { status: 'PENDING_FINAL_DECISION', finalDecisionDeadline: deadline },
+          });
+          await tx.applicationStatusHistory.create({
+            data: {
+              applicationId,
+              fromStatus: 'EXPEDITED_REVIEWING',
+              toStatus: 'PENDING_FINAL_DECISION',
+              actorId: sessionUser.id,
+              notes: 'All reviewer votes received.',
+              deadlineAt: deadline,
+            },
+          });
+        }
+
+        return { allVoted, finalDecisionDeadline: deadline };
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
+
+    if (reviewComplete && application.chairman && finalDecisionDeadline) {
+      await sendAndLogNotification({
+        applicationId,
+        userId: application.chairman.id,
+        event: 'REVIEW_COMPLETED',
+        to: application.chairman.email,
+        subject: `Telaah Selesai - ${application.applicationNumber}`,
+        text: `Seluruh Tim Penelaah telah memberikan suara untuk aplikasi ${application.applicationNumber} ("${application.title}"). Mohon keputusan akhir paling lambat ${finalDecisionDeadline.toLocaleDateString('id-ID')}.`,
+      }).catch((err) => console.error('Notification error (review completed):', err));
+    }
+
+    revalidatePath(`/applications/${applicationId}`);
+    revalidatePath('/reviewer/assignments');
+    return { success: true, reviewComplete };
+  } catch (err) {
+    console.error('submitReviewVote error:', err);
     return {
       success: false,
-      error: `Application is not currently open for review voting (current status: ${application.status}).`,
+      error:
+        err instanceof Error
+          ? `Gagal mengirim hasil telaah: ${err.message}`
+          : 'Terjadi kendala saat mengirim hasil telaah.',
     };
   }
-
-  const assignment = await prisma.reviewAssignment.findUnique({
-    where: { applicationId_reviewerId: { applicationId, reviewerId: sessionUser.id } },
-  });
-  if (!assignment) {
-    return { success: false, error: 'You are not an assigned reviewer for this application.' };
-  }
-  if (assignment.vote !== 'PENDING') {
-    return { success: false, error: 'You have already submitted your vote for this application.' };
-  }
-
-  const now = new Date();
-  let finalDecisionDeadline: Date | null = null;
-
-  const reviewComplete = await prisma.$transaction(
-    async (tx) => {
-      await tx.reviewAssignment.update({
-        where: { id: assignment.id },
-        data: { vote, comments, votedAt: now },
-      });
-
-      if (application.status === 'EXPEDITED_ASSIGNED') {
-        await tx.application.update({
-          where: { id: application.id },
-          data: { status: 'EXPEDITED_REVIEWING' },
-        });
-      }
-
-      const remainingVotes = await tx.reviewAssignment.count({
-        where: { applicationId, vote: 'PENDING' },
-      });
-      const allVoted = remainingVotes === 0;
-
-      if (allVoted) {
-        finalDecisionDeadline = addWorkingDays(now, FINAL_DECISION_DEADLINE_DAYS);
-        await tx.application.update({
-          where: { id: application.id },
-          data: { status: 'PENDING_FINAL_DECISION', finalDecisionDeadline },
-        });
-        await tx.applicationStatusHistory.create({
-          data: {
-            applicationId,
-            fromStatus: 'EXPEDITED_REVIEWING',
-            toStatus: 'PENDING_FINAL_DECISION',
-            actorId: sessionUser.id,
-            notes: 'All reviewer votes received.',
-            deadlineAt: finalDecisionDeadline,
-          },
-        });
-      }
-
-      return allVoted;
-    },
-    { maxWait: 15000, timeout: 30000 },
-  );
-
-  if (reviewComplete && application.chairman) {
-    await sendAndLogNotification({
-      applicationId,
-      userId: application.chairman.id,
-      event: 'REVIEW_COMPLETED',
-      to: application.chairman.email,
-      subject: `Telaah Selesai - ${application.applicationNumber}`,
-      text: `Seluruh Tim Penelaah telah memberikan suara untuk aplikasi ${application.applicationNumber} ("${application.title}"). Mohon keputusan akhir paling lambat ${finalDecisionDeadline!.toLocaleDateString('id-ID')}.`,
-    });
-  }
-
-  revalidatePath(`/applications/${applicationId}`);
-  return { success: true, reviewComplete };
 }

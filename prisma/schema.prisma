@@ -82,6 +82,7 @@ enum DocumentType {
   LEADER_STATEMENT
   CONFLICT_OF_INTEREST
   RESEARCH_INSTRUMENT
+  REVIEW_DOCUMENT
 }
 
 enum NotificationEvent {

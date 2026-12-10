@@ -188,6 +188,19 @@ export const DEFAULT_CONTACT_CONTENT: ContactContent = {
     'Layanan konsultasi tatap muka dapat dilakukan pada jam kerja dengan konfirmasi terlebih dahulu melalui WhatsApp Sekretariat KEP.',
 };
 
+export type ReviewTemplateContent = {
+  saintekTemplateUrl: string;
+  soshumTemplateUrl: string;
+  instructions: string;
+};
+
+export const DEFAULT_REVIEW_TEMPLATE_CONTENT: ReviewTemplateContent = {
+  saintekTemplateUrl: '',
+  soshumTemplateUrl: '',
+  instructions:
+    'Unduh template formulir telaah sesuai panel, isi catatan penilaian dan rekomendasi Anda, kemudian unggah kembali dalam format PDF (.pdf) atau Word (.doc/.docx).',
+};
+
 export async function getSiteContent<T>(key: string, defaultValue: T): Promise<T> {
   try {
     const record = await prisma.siteContent.findUnique({

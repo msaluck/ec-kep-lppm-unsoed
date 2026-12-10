@@ -7,20 +7,23 @@ import type {
   ProfileContent,
   OrganizationContent,
   ContactContent,
+  ReviewTemplateContent,
 } from '@/lib/site-content';
 
-type TabKey = 'home' | 'profile' | 'organization' | 'contact';
+type TabKey = 'home' | 'profile' | 'organization' | 'contact' | 'review-template';
 
 export function ContentManager({
   initialHome,
   initialProfile,
   initialOrganization,
   initialContact,
+  initialReviewTemplate,
 }: {
   initialHome: HomeContent;
   initialProfile: ProfileContent;
   initialOrganization: OrganizationContent;
   initialContact: ContactContent;
+  initialReviewTemplate: ReviewTemplateContent;
 }) {
   const [activeTab, setActiveTab] = useState<TabKey>('home');
 
@@ -29,6 +32,7 @@ export function ContentManager({
   const [profile, setProfile] = useState<ProfileContent>(initialProfile);
   const [organization, setOrganization] = useState<OrganizationContent>(initialOrganization);
   const [contact, setContact] = useState<ContactContent>(initialContact);
+  const [reviewTemplate, setReviewTemplate] = useState<ReviewTemplateContent>(initialReviewTemplate);
 
   // Status feedback
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,6 +47,7 @@ export function ContentManager({
     else if (key === 'profile') payload = profile;
     else if (key === 'organization') payload = organization;
     else if (key === 'contact') payload = contact;
+    else if (key === 'review-template') payload = reviewTemplate;
 
     const res = await updateSiteContent({ key, data: payload });
     setIsSubmitting(false);
@@ -72,6 +77,8 @@ export function ContentManager({
         return 'Struktur Organisasi';
       case 'contact':
         return 'Kontak & Sekretariat';
+      case 'review-template':
+        return 'Template Telaah Penelaah';
     }
   }
 
@@ -79,7 +86,7 @@ export function ContentManager({
     <div className="space-y-6">
       {/* Tab Navigation */}
       <div className="flex flex-wrap gap-2 border-b border-(--border) pb-3">
-        {(['home', 'profile', 'organization', 'contact'] as TabKey[]).map((tab) => (
+        {(['home', 'profile', 'organization', 'contact', 'review-template'] as TabKey[]).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -1043,6 +1050,78 @@ export function ContentManager({
               className="btn"
             >
               {isSubmitting ? 'Menyimpan...' : 'Simpan Kontak'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 5: Template Telaah Penelaah */}
+      {activeTab === 'review-template' && (
+        <div className="card space-y-6">
+          <div className="flex items-center justify-between border-b border-(--border) pb-4">
+            <div>
+              <h2 className="text-lg font-bold text-(--text)">Kelola Template Dokumen Telaah Penelaah</h2>
+              <p className="text-xs text-(--muted)">
+                Cantumkan tautan unduhan template formulir telaah (Google Drive / Cloud / path statis) agar penelaah
+                dapat mengunduhnya sebelum mengunggah dokumen hasil telaah.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => handleSave('review-template')}
+              className="btn"
+            >
+              {isSubmitting ? 'Menyimpan...' : 'Simpan Template'}
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-(--text) mb-1">
+                Tautan Template Telaah Panel SAINTEK
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: https://drive.google.com/... atau /templates/template-telaah-saintek.docx"
+                className="w-full px-3 py-2 border rounded-lg bg-(--surface) text-(--text) border-(--border)"
+                value={reviewTemplate.saintekTemplateUrl}
+                onChange={(e) => setReviewTemplate({ ...reviewTemplate, saintekTemplateUrl: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-(--text) mb-1">
+                Tautan Template Telaah Panel SOSHUM
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: https://drive.google.com/... atau /templates/template-telaah-soshum.docx"
+                className="w-full px-3 py-2 border rounded-lg bg-(--surface) text-(--text) border-(--border)"
+                value={reviewTemplate.soshumTemplateUrl}
+                onChange={(e) => setReviewTemplate({ ...reviewTemplate, soshumTemplateUrl: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-(--text) mb-1">Panduan untuk Penelaah</label>
+              <textarea
+                rows={3}
+                className="w-full px-3 py-2 border rounded-lg bg-(--surface) text-(--text) border-(--border)"
+                value={reviewTemplate.instructions}
+                onChange={(e) => setReviewTemplate({ ...reviewTemplate, instructions: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-(--border) flex justify-end">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => handleSave('review-template')}
+              className="btn"
+            >
+              {isSubmitting ? 'Menyimpan...' : 'Simpan Template'}
             </button>
           </div>
         </div>

@@ -12,6 +12,7 @@ const DOCUMENT_TYPE_LABELS: Record<string, string> = {
   EXEMPTION_LETTER: 'Surat Keterangan Bebas Etik',
   ETHICAL_CLEARANCE_LETTER: 'Ethical Clearance (Keterangan Lolos Etik)',
   REVISION_RESPONSE: 'Perbaikan Proposal / Tanggapan Revisi',
+  REVIEW_DOCUMENT: 'Dokumen Hasil Telaah (Penelaah)',
   MEETING_MINUTES: 'Notulen Rapat',
   OTHER: 'Dokumen Lainnya',
 };

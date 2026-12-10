@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/require-session';
 import { saveSiteContent } from '@/lib/site-content';
 
-const ALLOWED_KEYS = ['home', 'profile', 'organization', 'contact'] as const;
+const ALLOWED_KEYS = ['home', 'profile', 'organization', 'contact', 'review-template'] as const;
 type ContentKey = (typeof ALLOWED_KEYS)[number];
 
 export async function updateSiteContent({

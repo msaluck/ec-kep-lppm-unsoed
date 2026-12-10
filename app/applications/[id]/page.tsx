@@ -9,6 +9,11 @@ import { DocumentsList } from '@/components/applications/documents-list';
 import { StatusTimeline } from '@/components/applications/status-timeline';
 import { getCurrentDeadline } from '@/lib/current-deadline';
 import { PANEL_TYPE_LABELS, TRACK_LABELS, VOTE_LABELS } from '@/lib/status-labels';
+import {
+  DEFAULT_REVIEW_TEMPLATE_CONTENT,
+  getSiteContent,
+  type ReviewTemplateContent,
+} from '@/lib/site-content';
 import { CompletenessForm } from '@/components/applications/actions/completeness-form';
 import { ClassifyForm } from '@/components/applications/actions/classify-form';
 import { ExemptionApprovalForm } from '@/components/applications/actions/exemption-approval-form';
@@ -16,6 +21,7 @@ import { ScheduleMeetingForm } from '@/components/applications/actions/schedule-
 import { CompleteMeetingForm } from '@/components/applications/actions/complete-meeting-form';
 import { FinalDecisionForm } from '@/components/applications/actions/final-decision-form';
 import { VoteForm } from '@/components/applications/actions/vote-form';
+import { UploadReviewDocumentForm } from '@/components/applications/actions/upload-review-document-form';
 import { ResubmitRevisionForm } from '@/components/applications/actions/resubmit-revision-form';
 import { ResubmitIncompleteForm } from '@/components/applications/actions/resubmit-incomplete-form';
 import { AddDocumentForm } from '@/components/applications/actions/add-document-form';
@@ -74,6 +80,15 @@ export default async function ApplicationDetailPage({
     .reverse()
     .find((entry) => entry.toStatus === 'RETURNED_INCOMPLETE');
 
+  const reviewTemplate =
+    role === 'REVIEWER'
+      ? await getSiteContent<ReviewTemplateContent>('review-template', DEFAULT_REVIEW_TEMPLATE_CONTENT)
+      : null;
+  const reviewerTemplateUrl =
+    application.panelType === 'SOSHUM'
+      ? reviewTemplate?.soshumTemplateUrl
+      : reviewTemplate?.saintekTemplateUrl;
+
   let actionPanel: React.ReactNode = null;
 
   if (role === 'SECRETARIAT' && application.status === 'SUBMITTED') {
@@ -101,7 +116,32 @@ export default async function ApplicationDetailPage({
     EXPEDITED_VOTING_STATUSES.includes(application.status) &&
     myAssignment?.vote === 'PENDING'
   ) {
-    actionPanel = <VoteForm applicationId={application.id} />;
+    actionPanel = (
+      <VoteForm
+        applicationId={application.id}
+        templateUrl={reviewerTemplateUrl}
+        templateInstructions={reviewTemplate?.instructions}
+      />
+    );
+  } else if (role === 'REVIEWER' && myAssignment && myAssignment.vote !== 'PENDING') {
+    const myReviewDocs = application.documents
+      .filter((doc) => doc.documentType === 'REVIEW_DOCUMENT' && doc.uploadedById === userId)
+      .map((doc) => ({
+        id: doc.id,
+        fileName: doc.fileName,
+        uploadedAt: doc.uploadedAt.toLocaleDateString('id-ID'),
+      }));
+    const canUploadAfterVote = application.status !== 'APPROVED' && application.status !== 'REJECTED';
+    actionPanel = (
+      <UploadReviewDocumentForm
+        applicationId={application.id}
+        voteLabel={VOTE_LABELS[myAssignment.vote]}
+        comments={myAssignment.comments}
+        uploadedDocs={myReviewDocs}
+        canUpload={canUploadAfterVote}
+        templateUrl={reviewerTemplateUrl}
+      />
+    );
   } else if (role === 'RESEARCHER' && application.status === 'RETURNED_INCOMPLETE') {
     actionPanel = (
       <ResubmitIncompleteForm
@@ -303,16 +343,37 @@ export default async function ApplicationDetailPage({
                   <th>Nama</th>
                   <th>Suara</th>
                   <th>Komentar</th>
+                  <th>Dokumen Telaah</th>
                 </tr>
               </thead>
               <tbody>
-                {application.reviewAssignments.map((assignment) => (
-                  <tr key={assignment.id}>
-                    <td>{assignment.reviewer.name}</td>
-                    <td>{VOTE_LABELS[assignment.vote]}</td>
-                    <td>{assignment.comments ?? '-'}</td>
-                  </tr>
-                ))}
+                {application.reviewAssignments.map((assignment) => {
+                  const reviewerDocs = application.documents.filter(
+                    (doc) => doc.documentType === 'REVIEW_DOCUMENT' && doc.uploadedById === assignment.reviewerId,
+                  );
+                  return (
+                    <tr key={assignment.id}>
+                      <td>{assignment.reviewer.name}</td>
+                      <td>{VOTE_LABELS[assignment.vote]}</td>
+                      <td>{assignment.comments ?? '-'}</td>
+                      <td>
+                        {reviewerDocs.length === 0 ? (
+                          '-'
+                        ) : (
+                          <ul className="list-none p-0 m-0 space-y-1">
+                            {reviewerDocs.map((doc) => (
+                              <li key={doc.id}>
+                                <a href={`/api/documents/${doc.id}`} target="_blank" rel="noreferrer">
+                                  {doc.fileName}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
