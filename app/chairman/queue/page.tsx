@@ -29,7 +29,10 @@ export default async function ChairmanQueuePage({ searchParams }: { searchParams
   // the sort and return the wrong rows.
   const applications = await prisma.application.findMany({
     where: { status: { in: CHAIRMAN_ACTIONABLE_STATUSES } },
-    include: { researcher: { select: { name: true } } },
+    include: {
+      researcher: { select: { name: true } },
+      _count: { select: { messages: true } },
+    },
   });
 
   const sorted = [...applications].sort((a, b) => {
@@ -55,6 +58,7 @@ export default async function ChairmanQueuePage({ searchParams }: { searchParams
                   <th>Peneliti</th>
                   <th>Status</th>
                   <th>Batas Waktu</th>
+                  <th>Pesan</th>
                 </tr>
               </thead>
               <tbody>
@@ -72,6 +76,11 @@ export default async function ChairmanQueuePage({ searchParams }: { searchParams
                       </td>
                       <td>
                         {deadlineInfo && <DeadlineBadge deadline={deadlineInfo.deadline} label={deadlineInfo.label} />}
+                      </td>
+                      <td>
+                        <Link href={`/applications/${application.id}#komunikasi`} className="badge no-underline">
+                          💬 {application._count.messages}
+                        </Link>
                       </td>
                     </tr>
                   );

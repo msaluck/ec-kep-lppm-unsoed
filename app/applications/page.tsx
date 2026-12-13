@@ -14,6 +14,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   const [applications, total] = await Promise.all([
     prisma.application.findMany({
       where: { researcherId: session.user.id },
+      include: { _count: { select: { messages: true } } },
       orderBy: { submittedAt: 'desc' },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -42,6 +43,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                   <th>Judul</th>
                   <th>Status</th>
                   <th>Batas Waktu</th>
+                  <th>Pesan</th>
                 </tr>
               </thead>
               <tbody>
@@ -58,6 +60,11 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
                       </td>
                       <td>
                         {deadlineInfo && <DeadlineBadge deadline={deadlineInfo.deadline} label={deadlineInfo.label} />}
+                      </td>
+                      <td>
+                        <Link href={`/applications/${application.id}#komunikasi`} className="badge no-underline">
+                          💬 {application._count.messages}
+                        </Link>
                       </td>
                     </tr>
                   );

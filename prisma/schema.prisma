@@ -99,6 +99,7 @@ enum NotificationEvent {
   FINAL_DECISION_REJECTED
   DEADLINE_REMINDER
   REVISION_SUBMITTED
+  MESSAGE_RECEIVED
 }
 
 enum NotificationStatus {
@@ -132,6 +133,7 @@ model User {
   statusChangesActed     ApplicationStatusHistory[]
   notifications          NotificationLog[]
   meetingParticipations  MeetingParticipant[]
+  sentMessages           ApplicationMessage[]
 
   @@map("users")
 }
@@ -201,6 +203,7 @@ model Application {
   reviewAssignments ReviewAssignment[]
   plenaryMeeting    PlenaryMeeting?
   notifications     NotificationLog[]
+  messages          ApplicationMessage[]
 
   @@index([status])
   @@index([researcherId])
@@ -319,4 +322,20 @@ model NotificationLog {
 
   @@index([applicationId])
   @@map("notification_logs")
+}
+
+model ApplicationMessage {
+  id             String      @id @default(cuid())
+  applicationId  String
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User        @relation(fields: [senderId], references: [id])
+  content        String      @db.Text
+  attachmentName String?
+  attachmentPath String?
+  attachmentMime String?
+  createdAt      DateTime    @default(now())
+
+  @@index([applicationId])
+  @@map("application_messages")
 }

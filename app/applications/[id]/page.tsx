@@ -26,6 +26,7 @@ import { UploadReviewDocumentForm } from '@/components/applications/actions/uplo
 import { ResubmitRevisionForm } from '@/components/applications/actions/resubmit-revision-form';
 import { ResubmitIncompleteForm } from '@/components/applications/actions/resubmit-incomplete-form';
 import { AddDocumentForm } from '@/components/applications/actions/add-document-form';
+import { ApplicationMessages } from '@/components/applications/application-messages';
 
 const FINAL_DECISION_STATUSES = ['PENDING_FINAL_DECISION', 'REVISION_1_SUBMITTED', 'REVISION_2_SUBMITTED'];
 const REVIEWER_VOTING_STATUSES = [
@@ -62,6 +63,10 @@ export default async function ApplicationDetailPage({
         },
       },
       plenaryMeeting: { include: { participants: { include: { user: { select: { name: true } } } } } },
+      messages: {
+        orderBy: { createdAt: 'asc' },
+        include: { sender: { select: { id: true, name: true, role: true } } },
+      },
     },
   });
 
@@ -353,6 +358,21 @@ export default async function ApplicationDetailPage({
       )}
 
       {actionPanel}
+
+      {(role === 'RESEARCHER' || role === 'SECRETARIAT' || role === 'CHAIRMAN') && (
+        <ApplicationMessages
+          applicationId={application.id}
+          currentUserId={userId}
+          currentUserRole={role}
+          messages={application.messages.map((m) => ({
+            id: m.id,
+            content: m.content,
+            attachmentName: m.attachmentName,
+            createdAt: m.createdAt.toLocaleString('id-ID'),
+            sender: m.sender,
+          }))}
+        />
+      )}
 
       {application.reviewAssignments.length > 0 && (
         <div className="card">
