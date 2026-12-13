@@ -14,6 +14,7 @@ import {
   getSiteContent,
   type ReviewTemplateContent,
 } from '@/lib/site-content';
+import { formatReviewerPanelBadge } from '@/lib/reviewer-rules';
 import { CompletenessForm } from '@/components/applications/actions/completeness-form';
 import { ClassifyForm } from '@/components/applications/actions/classify-form';
 import { ExemptionApprovalForm } from '@/components/applications/actions/exemption-approval-form';
@@ -27,7 +28,13 @@ import { ResubmitIncompleteForm } from '@/components/applications/actions/resubm
 import { AddDocumentForm } from '@/components/applications/actions/add-document-form';
 
 const FINAL_DECISION_STATUSES = ['PENDING_FINAL_DECISION', 'REVISION_1_SUBMITTED', 'REVISION_2_SUBMITTED'];
-const EXPEDITED_VOTING_STATUSES = ['EXPEDITED_ASSIGNED', 'EXPEDITED_REVIEWING'];
+const REVIEWER_VOTING_STATUSES = [
+  'EXEMPTED_PROCESSING',
+  'EXPEDITED_ASSIGNED',
+  'EXPEDITED_REVIEWING',
+  'FULL_BOARD_SCHEDULING',
+  'FULL_BOARD_MEETING',
+];
 
 export default async function ApplicationDetailPage({
   params,
@@ -49,7 +56,11 @@ export default async function ApplicationDetailPage({
       secretariatCheckedBy: true,
       documents: { orderBy: { uploadedAt: 'desc' } },
       statusHistory: { orderBy: { createdAt: 'asc' }, include: { actor: { select: { name: true } } } },
-      reviewAssignments: { include: { reviewer: { select: { id: true, name: true, email: true } } } },
+      reviewAssignments: {
+        include: {
+          reviewer: { select: { id: true, name: true, email: true, reviewerPanel: true } },
+        },
+      },
       plenaryMeeting: { include: { participants: { include: { user: { select: { name: true } } } } } },
     },
   });
@@ -96,24 +107,34 @@ export default async function ApplicationDetailPage({
   } else if (role === 'CHAIRMAN' && application.status === 'FORWARDED_TO_CHAIRMAN') {
     const reviewers = await prisma.user.findMany({
       where: { role: 'REVIEWER', isActive: true },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, reviewerPanel: true },
+      orderBy: [{ reviewerPanel: 'asc' }, { name: 'asc' }],
     });
-    actionPanel = <ClassifyForm applicationId={application.id} reviewers={reviewers} />;
+    actionPanel = (
+      <ClassifyForm applicationId={application.id} panelType={application.panelType} reviewers={reviewers} />
+    );
   } else if (role === 'CHAIRMAN' && application.status === 'EXEMPTED_PROCESSING') {
     actionPanel = <ExemptionApprovalForm applicationId={application.id} />;
   } else if ((role === 'CHAIRMAN' || role === 'SECRETARIAT') && application.status === 'FULL_BOARD_SCHEDULING') {
     const internalMembers = await prisma.user.findMany({
       where: { role: { in: ['CHAIRMAN', 'REVIEWER', 'SECRETARIAT'] }, isActive: true },
-      select: { id: true, name: true, email: true, role: true },
+      select: { id: true, name: true, email: true, role: true, reviewerPanel: true },
+      orderBy: { name: 'asc' },
     });
-    actionPanel = <ScheduleMeetingForm applicationId={application.id} internalMembers={internalMembers} />;
+    actionPanel = (
+      <ScheduleMeetingForm
+        applicationId={application.id}
+        internalMembers={internalMembers}
+        initialSelectedIds={application.reviewAssignments.map((a) => a.reviewerId)}
+      />
+    );
   } else if ((role === 'CHAIRMAN' || role === 'SECRETARIAT') && application.status === 'FULL_BOARD_MEETING') {
     actionPanel = <CompleteMeetingForm applicationId={application.id} />;
   } else if (role === 'CHAIRMAN' && FINAL_DECISION_STATUSES.includes(application.status)) {
     actionPanel = <FinalDecisionForm applicationId={application.id} />;
   } else if (
     role === 'REVIEWER' &&
-    EXPEDITED_VOTING_STATUSES.includes(application.status) &&
+    REVIEWER_VOTING_STATUSES.includes(application.status) &&
     myAssignment?.vote === 'PENDING'
   ) {
     actionPanel = (
@@ -341,6 +362,7 @@ export default async function ApplicationDetailPage({
               <thead>
                 <tr>
                   <th>Nama</th>
+                  <th>Kategori Panel</th>
                   <th>Suara</th>
                   <th>Komentar</th>
                   <th>Dokumen Telaah</th>
@@ -354,6 +376,9 @@ export default async function ApplicationDetailPage({
                   return (
                     <tr key={assignment.id}>
                       <td>{assignment.reviewer.name}</td>
+                      <td>
+                        <span className="badge">{formatReviewerPanelBadge(assignment.reviewer.reviewerPanel)}</span>
+                      </td>
                       <td>{VOTE_LABELS[assignment.vote]}</td>
                       <td>{assignment.comments ?? '-'}</td>
                       <td>

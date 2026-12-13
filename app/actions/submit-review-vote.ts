@@ -12,13 +12,23 @@ import { isPdfFileName, isWordFileName } from '@/lib/panel-documents';
 
 const FINAL_DECISION_DEADLINE_DAYS = 5; // Milestone 5 clock, started once all reviewers have voted
 
+const REVIEWER_VOTABLE_STATUSES = [
+  'EXEMPTED_PROCESSING',
+  'EXPEDITED_ASSIGNED',
+  'EXPEDITED_REVIEWING',
+  'FULL_BOARD_SCHEDULING',
+  'FULL_BOARD_MEETING',
+] as const;
+
 type SubmitReviewVoteResult = { success: true; reviewComplete: boolean } | { success: false; error: string };
 
-// Milestone 4 (Expedited track) — a single reviewer casts Agree/Disagree,
-// optionally attaching comments and a completed review document.
-// Once every assigned reviewer has voted, the application automatically
-// advances to PENDING_FINAL_DECISION and starts the Milestone 5 clock
-// (5 working days) for the Chairman's final decision.
+// Milestone 4 — a single assigned reviewer casts Agree/Disagree across Exempted,
+// Expedited, or Full Board tracks, optionally attaching comments and a completed
+// review document.
+// For EXPEDITED: once every assigned reviewer has voted, the application
+// automatically advances to PENDING_FINAL_DECISION and starts Milestone 5 (5 days).
+// For EXEMPTED and FULL_BOARD: keeps their track workflow status intact while
+// recording all reviewer votes/documents and notifying Chairman upon completion.
 export async function submitReviewVote(formData: FormData): Promise<SubmitReviewVoteResult> {
   try {
     const session = await getServerSession(authOptions);
@@ -59,7 +69,7 @@ export async function submitReviewVote(formData: FormData): Promise<SubmitReview
     if (!application) {
       return { success: false, error: 'Application not found.' };
     }
-    if (application.status !== 'EXPEDITED_ASSIGNED' && application.status !== 'EXPEDITED_REVIEWING') {
+    if (!REVIEWER_VOTABLE_STATUSES.includes(application.status as (typeof REVIEWER_VOTABLE_STATUSES)[number])) {
       return {
         success: false,
         error: `Application is not currently open for review voting (current status: ${application.status}).`,
@@ -105,7 +115,9 @@ export async function submitReviewVote(formData: FormData): Promise<SubmitReview
           });
         }
 
-        if (application.status === 'EXPEDITED_ASSIGNED') {
+        const isExpedited = application.track === 'EXPEDITED' || application.status === 'EXPEDITED_ASSIGNED' || application.status === 'EXPEDITED_REVIEWING';
+
+        if (isExpedited && application.status === 'EXPEDITED_ASSIGNED') {
           await tx.application.update({
             where: { id: application.id },
             data: { status: 'EXPEDITED_REVIEWING' },
@@ -118,7 +130,7 @@ export async function submitReviewVote(formData: FormData): Promise<SubmitReview
         const allVoted = remainingVotes === 0;
         let deadline: Date | null = null;
 
-        if (allVoted) {
+        if (allVoted && isExpedited) {
           deadline = addWorkingDays(now, FINAL_DECISION_DEADLINE_DAYS);
           await tx.application.update({
             where: { id: application.id },
@@ -141,14 +153,17 @@ export async function submitReviewVote(formData: FormData): Promise<SubmitReview
       { maxWait: 15000, timeout: 30000 },
     );
 
-    if (reviewComplete && application.chairman && finalDecisionDeadline) {
+    if (reviewComplete && application.chairman) {
+      const deadlineNotice = finalDecisionDeadline
+        ? ` Mohon keputusan akhir paling lambat ${finalDecisionDeadline.toLocaleDateString('id-ID')}.`
+        : '';
       await sendAndLogNotification({
         applicationId,
         userId: application.chairman.id,
         event: 'REVIEW_COMPLETED',
         to: application.chairman.email,
         subject: `Telaah Selesai - ${application.applicationNumber}`,
-        text: `Seluruh Tim Penelaah telah memberikan suara untuk aplikasi ${application.applicationNumber} ("${application.title}"). Mohon keputusan akhir paling lambat ${finalDecisionDeadline.toLocaleDateString('id-ID')}.`,
+        text: `Seluruh Tim Penelaah telah memberikan suara untuk aplikasi ${application.applicationNumber} ("${application.title}").${deadlineNotice}`,
       }).catch((err) => console.error('Notification error (review completed):', err));
     }
 

@@ -10,13 +10,19 @@ import { generateTempPassword } from '@/lib/temp-password';
 
 const SALT_ROUNDS = 10;
 
-const CreateUserInput = z.object({
-  name: z.string().min(2).max(255),
-  email: z.string().email(),
-  role: z.enum(['SECRETARIAT', 'CHAIRMAN', 'REVIEWER', 'ADMIN', 'RESEARCHER']),
-  institution: z.string().max(255).optional(),
-  phone: z.string().max(50).optional(),
-});
+const CreateUserInput = z
+  .object({
+    name: z.string().min(2).max(255),
+    email: z.string().email(),
+    role: z.enum(['SECRETARIAT', 'CHAIRMAN', 'REVIEWER', 'ADMIN', 'RESEARCHER']),
+    reviewerPanel: z.enum(['SAINTEK', 'SOSHUM']).optional(),
+    institution: z.string().max(255).optional(),
+    phone: z.string().max(50).optional(),
+  })
+  .refine((data) => data.role !== 'REVIEWER' || Boolean(data.reviewerPanel), {
+    message: 'Kategori Panel (SAINTEK atau SOSHUM) wajib dipilih untuk akun Tim Penelaah.',
+    path: ['reviewerPanel'],
+  });
 
 type CreateUserResult = { success: true; temporaryPassword: string } | { success: false; error: string };
 
@@ -34,9 +40,10 @@ export async function createUser(input: z.infer<typeof CreateUserInput>): Promis
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid input.' };
   }
-  const { name, email, role, institution, phone } = parsed.data;
+  const { name, email, role, reviewerPanel, institution, phone } = parsed.data;
+  const normalizedEmail = email.trim().toLowerCase();
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
     return { success: false, error: 'This email is already registered.' };
   }
@@ -45,7 +52,15 @@ export async function createUser(input: z.infer<typeof CreateUserInput>): Promis
   const passwordHash = await bcrypt.hash(temporaryPassword, SALT_ROUNDS);
 
   await prisma.user.create({
-    data: { name, email, role, institution, phone, passwordHash },
+    data: {
+      name: name.trim(),
+      email: normalizedEmail,
+      role,
+      reviewerPanel: role === 'REVIEWER' ? reviewerPanel ?? null : null,
+      institution,
+      phone,
+      passwordHash,
+    },
   });
 
   revalidatePath('/admin/users');

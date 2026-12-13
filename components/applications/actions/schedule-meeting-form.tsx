@@ -2,9 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import type { PanelType } from '@prisma/client';
 import { schedulePlenaryMeeting } from '@/app/actions/schedule-plenary-meeting';
 
-type MemberOption = { id: string; name: string; email: string; role: string };
+type MemberOption = { id: string; name: string; email: string; role: string; reviewerPanel?: PanelType | null };
 type ExternalRow = { name: string; institution: string; email: string };
 
 const EMPTY_EXTERNAL_ROW: ExternalRow = { name: '', institution: '', email: '' };
@@ -12,14 +13,16 @@ const EMPTY_EXTERNAL_ROW: ExternalRow = { name: '', institution: '', email: '' }
 export function ScheduleMeetingForm({
   applicationId,
   internalMembers,
+  initialSelectedIds = [],
 }: {
   applicationId: string;
   internalMembers: MemberOption[];
+  initialSelectedIds?: string[];
 }) {
   const router = useRouter();
   const [scheduledAt, setScheduledAt] = useState('');
   const [location, setLocation] = useState('');
-  const [selectedInternal, setSelectedInternal] = useState<string[]>([]);
+  const [selectedInternal, setSelectedInternal] = useState<string[]>(initialSelectedIds);
   const [externalRows, setExternalRows] = useState<ExternalRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -99,7 +102,8 @@ export function ScheduleMeetingForm({
                 onChange={() => toggleInternal(member.id)}
               />
               <label htmlFor={`member-${member.id}`}>
-                {member.name} ({member.role})
+                {member.name} ({member.role}
+                {member.role === 'REVIEWER' && member.reviewerPanel ? ` - ${member.reviewerPanel}` : ''})
               </label>
             </div>
           ))}

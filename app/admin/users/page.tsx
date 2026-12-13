@@ -77,7 +77,14 @@ export default async function AdminUsersPage({
                         </Link>
                       </td>
                       <td>{user.email}</td>
-                      <td>{user.role}</td>
+                      <td>
+                        <span>{user.role}</span>
+                        {user.role === 'REVIEWER' && (
+                          <span className="ml-1.5 badge">
+                            {user.reviewerPanel ?? 'Belum diatur'}
+                          </span>
+                        )}
+                      </td>
                       <td>
                         <span className={`badge${user.isActive ? '' : ' rejected'}`}>
                           {user.isActive ? 'Aktif' : 'Nonaktif'}

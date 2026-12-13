@@ -5,12 +5,14 @@ import { useRouter } from 'next/navigation';
 import { createUser } from '@/app/actions/create-user';
 
 type Role = 'SECRETARIAT' | 'CHAIRMAN' | 'REVIEWER' | 'ADMIN' | 'RESEARCHER';
+type PanelType = 'SAINTEK' | 'SOSHUM';
 
 export function CreateUserForm() {
   const router = useRouter();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('SECRETARIAT');
+  const [reviewerPanel, setReviewerPanel] = useState<PanelType>('SAINTEK');
   const [institution, setInstitution] = useState('');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +28,7 @@ export function CreateUserForm() {
       name,
       email,
       role,
+      reviewerPanel: role === 'REVIEWER' ? reviewerPanel : undefined,
       institution: institution || undefined,
       phone: phone || undefined,
     });
@@ -77,6 +80,19 @@ export function CreateUserForm() {
             <option value="RESEARCHER">Peneliti</option>
           </select>
         </div>
+        {role === 'REVIEWER' && (
+          <div className="field">
+            <label htmlFor="reviewerPanel">Kategori Panel Penelaah</label>
+            <select
+              id="reviewerPanel"
+              value={reviewerPanel}
+              onChange={(e) => setReviewerPanel(e.target.value as PanelType)}
+            >
+              <option value="SAINTEK">Panel Sains dan Teknologi (SAINTEK)</option>
+              <option value="SOSHUM">Panel Sosial dan Humaniora (SOSHUM)</option>
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="institution">Institusi</label>
           <input id="institution" value={institution} onChange={(e) => setInstitution(e.target.value)} />

@@ -16,8 +16,8 @@ const ACCOUNTS = [
   { name: 'Admin KEP', email: 'admin@lppm.unsoed.ac.id', role: 'ADMIN' as const },
   { name: 'Sekretariat KEP', email: 'sekretariat@lppm.unsoed.ac.id', role: 'SECRETARIAT' as const },
   { name: 'Ketua KEP', email: 'ketua@lppm.unsoed.ac.id', role: 'CHAIRMAN' as const },
-  { name: 'Penelaah 1', email: 'penelaah1@lppm.unsoed.ac.id', role: 'REVIEWER' as const },
-  { name: 'Penelaah 2', email: 'penelaah2@lppm.unsoed.ac.id', role: 'REVIEWER' as const },
+  { name: 'Penelaah 1', email: 'penelaah1@lppm.unsoed.ac.id', role: 'REVIEWER' as const, reviewerPanel: 'SAINTEK' as const },
+  { name: 'Penelaah 2', email: 'penelaah2@lppm.unsoed.ac.id', role: 'REVIEWER' as const, reviewerPanel: 'SOSHUM' as const },
 ];
 
 async function main() {

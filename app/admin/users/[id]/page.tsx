@@ -21,6 +21,12 @@ export default async function AdminUserDetailPage({ params }: { params: { id: st
           <dd>{user.email}</dd>
           <dt>Peran</dt>
           <dd>{user.role}</dd>
+          {user.role === 'REVIEWER' && (
+            <>
+              <dt>Kategori Panel Penelaah</dt>
+              <dd>{user.reviewerPanel ?? 'Belum Dikategorikan'}</dd>
+            </>
+          )}
           <dt>Institusi</dt>
           <dd>{user.institution ?? '-'}</dd>
           <dt>No. Telepon</dt>
@@ -38,6 +44,7 @@ export default async function AdminUserDetailPage({ params }: { params: { id: st
         userId={user.id}
         userName={user.name}
         userRole={user.role}
+        reviewerPanel={user.reviewerPanel}
         isActive={user.isActive}
         isSelf={user.id === session.user.id}
       />
