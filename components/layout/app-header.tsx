@@ -16,6 +16,7 @@ const NAV_LINKS: Record<Role, { href: string; label: string }[]> = {
   ADMIN: [
     { href: '/admin/users', label: 'Manajemen Pengguna' },
     { href: '/admin/content', label: 'Kelola Konten Publik' },
+    { href: '/admin/numbering', label: 'Penomoran Pengajuan' },
   ],
 };
 

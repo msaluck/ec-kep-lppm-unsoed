@@ -9,6 +9,7 @@ import { sendAndLogNotification } from '@/lib/notify';
 import { isUploadedFile } from '@/lib/documents';
 import { writeFile } from '@/lib/storage';
 import { MAX_FILE_SIZE_BYTES } from '@/lib/panel-documents';
+import { sanitizeApplicationNumberForFile } from '@/lib/application-number';
 
 const ALLOWED_ATTACHMENT_EXTENSIONS = ['.pdf', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
 
@@ -95,9 +96,10 @@ export async function sendApplicationMessage(formData: FormData): Promise<SendMe
       const buffer = Buffer.from(await attachment.arrayBuffer());
       const mimeType = attachment.type || 'application/octet-stream';
       const sanitizedName = attachment.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const safeFolder = sanitizeApplicationNumberForFile(application.applicationNumber);
       const relativePath = path.join(
         'applications',
-        application.applicationNumber,
+        safeFolder,
         `msg-${Date.now()}-${sanitizedName}`,
       );
       attachmentPath = await writeFile(relativePath, buffer, mimeType);

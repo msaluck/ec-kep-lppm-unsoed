@@ -4,6 +4,7 @@ import type { Application, DocumentType, User } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sendAndLogNotification } from '@/lib/notify';
 import { writeFile } from '@/lib/storage';
+import { sanitizeApplicationNumberForFile } from '@/lib/application-number';
 
 type FinalizeApprovalInput = {
   application: Application & { researcher: User };
@@ -23,9 +24,10 @@ type FinalizeApprovalInput = {
 // Document transaction, then send the same best-effort notification.
 export async function finalizeApprovalWithDocument(input: FinalizeApprovalInput) {
   const decidedAt = new Date();
+  const safeFolder = sanitizeApplicationNumberForFile(input.application.applicationNumber);
   const relativePath = path.join(
     'applications',
-    input.application.applicationNumber,
+    safeFolder,
     `${input.fileNamePrefix}-${Date.now()}.pdf`,
   );
   const storedPath = await writeFile(relativePath, input.pdfBuffer, 'application/pdf');

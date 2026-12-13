@@ -9,7 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { sendAndLogNotification } from '@/lib/notify';
 import { isUploadedFile, persistUpload } from '@/lib/documents';
 import { addWorkingDays } from '@/lib/working-days';
-import { generateApplicationNumber } from '@/lib/application-number';
+import { formatApplicationNumber } from '@/lib/application-number';
 import {
   isPdfFileName,
   isWordFileName,
@@ -155,89 +155,130 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
     }
 
     const secretariatDeadline = addWorkingDays(new Date(), SECRETARIAT_CHECK_DEADLINE_DAYS);
+    const uploadBatchFolder = `sub-${Date.now()}-${randomUUID().slice(0, 8)}`;
+
+    const savedDocuments = await Promise.all(
+      uploads.map(async ({ file, documentType, targetFieldKey }) => {
+        const persisted = await persistUpload(file, uploadBatchFolder, documentType);
+        return {
+          ...persisted,
+          targetFieldKey,
+        };
+      }),
+    );
+
+    // Pre-generate document IDs and compute target URLs in memory
+    let finalProposalUrl = proposalUrl;
+    let finalSaintekFormUrl = saintekFormUrl;
+    let finalSoshumFormUrl = soshumFormUrl;
+    let finalLeaderStatementUrl = leaderStatementUrl;
+    let finalConflictOfInterestUrl = conflictOfInterestUrl;
+    let finalInformedConsentUrl = informedConsentUrl;
+    let finalResearchInstrumentUrl = researchInstrumentUrl;
+    let finalSupportingDocumentUrl = supportingDocumentUrl;
+
+    const docsToCreate = savedDocuments.map((doc) => {
+      const docId = randomUUID();
+      const docUrl =
+        doc.filePath.startsWith('http://') || doc.filePath.startsWith('https://')
+          ? doc.filePath
+          : `/api/documents/${docId}`;
+
+      if (doc.targetFieldKey === 'proposalUrl' && !finalProposalUrl) finalProposalUrl = docUrl;
+      if (doc.targetFieldKey === 'saintekFormUrl' && !finalSaintekFormUrl) finalSaintekFormUrl = docUrl;
+      if (doc.targetFieldKey === 'soshumFormUrl' && !finalSoshumFormUrl) finalSoshumFormUrl = docUrl;
+      if (doc.targetFieldKey === 'leaderStatementUrl' && !finalLeaderStatementUrl) finalLeaderStatementUrl = docUrl;
+      if (doc.targetFieldKey === 'conflictOfInterestUrl' && !finalConflictOfInterestUrl) finalConflictOfInterestUrl = docUrl;
+      if (doc.targetFieldKey === 'informedConsentUrl' && !finalInformedConsentUrl) finalInformedConsentUrl = docUrl;
+      if (doc.targetFieldKey === 'researchInstrumentUrl' && !finalResearchInstrumentUrl) finalResearchInstrumentUrl = docUrl;
+      if (doc.targetFieldKey === 'supportingDocumentUrl' && !finalSupportingDocumentUrl) finalSupportingDocumentUrl = docUrl;
+
+      return {
+        id: docId,
+        documentType: doc.documentType,
+        fileName: doc.fileName,
+        filePath: doc.filePath,
+        fileSize: doc.fileSize,
+        mimeType: doc.mimeType,
+        uploadedById: sessionUser.id as string,
+      };
+    });
 
     for (let attempt = 0; attempt <= MAX_RETRIES_ON_NUMBER_COLLISION; attempt += 1) {
-      const applicationNumber = generateApplicationNumber();
-
       try {
-        const savedDocuments = await Promise.all(
-          uploads.map(async ({ file, documentType, targetFieldKey }) => {
-            const persisted = await persistUpload(file, applicationNumber, documentType);
-            return {
-              ...persisted,
-              targetFieldKey,
-            };
-          }),
+        const now = new Date();
+        const application = await prisma.$transaction(
+          async (tx) => {
+            // Ensure counter row exists for this panel, then atomically increment
+            await tx.submissionCounter.upsert({
+              where: { panelType },
+              create: { panelType, nextNumber: 1 },
+              update: {},
+            });
+
+            let allocatedSeq =
+              (
+                await tx.submissionCounter.update({
+                  where: { panelType },
+                  data: { nextNumber: { increment: 1 } },
+                })
+              ).nextNumber - 1;
+
+            let applicationNumber = formatApplicationNumber(panelType, allocatedSeq, now);
+
+            // Guard in case Admin manually lowered counter into an already-issued number
+            while (
+              await tx.application.findUnique({
+                where: { applicationNumber },
+                select: { id: true },
+              })
+            ) {
+              allocatedSeq =
+                (
+                  await tx.submissionCounter.update({
+                    where: { panelType },
+                    data: { nextNumber: { increment: 1 } },
+                  })
+                ).nextNumber - 1;
+              applicationNumber = formatApplicationNumber(panelType, allocatedSeq, now);
+            }
+
+            return tx.application.create({
+              data: {
+                applicationNumber,
+                title: title.trim(),
+                researchType: typeof researchType === 'string' ? researchType : null,
+                status: 'SUBMITTED',
+                researcherId: sessionUser.id as string,
+                secretariatDeadline,
+                panelType,
+                proposerName: proposerName.trim(),
+                institution: institution.trim(),
+                proposalUrl: finalProposalUrl,
+                saintekFormUrl: panelType === 'SAINTEK' ? finalSaintekFormUrl : null,
+                soshumFormUrl: panelType === 'SOSHUM' ? finalSoshumFormUrl : null,
+                leaderStatementUrl: finalLeaderStatementUrl,
+                conflictOfInterestUrl: finalConflictOfInterestUrl,
+                informedConsentUrl: finalInformedConsentUrl,
+                researchInstrumentUrl: panelType === 'SOSHUM' ? finalResearchInstrumentUrl : null,
+                supportingDocumentUrl: finalSupportingDocumentUrl,
+                documents: {
+                  create: docsToCreate,
+                },
+                statusHistory: {
+                  create: {
+                    toStatus: 'SUBMITTED',
+                    actorId: sessionUser.id as string,
+                    deadlineAt: secretariatDeadline,
+                  },
+                },
+              },
+            });
+          },
+          { maxWait: 15000, timeout: 30000 },
         );
 
-        // Pre-generate document IDs and compute target URLs in memory
-        let finalProposalUrl = proposalUrl;
-        let finalSaintekFormUrl = saintekFormUrl;
-        let finalSoshumFormUrl = soshumFormUrl;
-        let finalLeaderStatementUrl = leaderStatementUrl;
-        let finalConflictOfInterestUrl = conflictOfInterestUrl;
-        let finalInformedConsentUrl = informedConsentUrl;
-        let finalResearchInstrumentUrl = researchInstrumentUrl;
-        let finalSupportingDocumentUrl = supportingDocumentUrl;
-
-        const docsToCreate = savedDocuments.map((doc) => {
-          const docId = randomUUID();
-          const docUrl = doc.filePath.startsWith('http://') || doc.filePath.startsWith('https://')
-            ? doc.filePath
-            : `/api/documents/${docId}`;
-
-          if (doc.targetFieldKey === 'proposalUrl' && !finalProposalUrl) finalProposalUrl = docUrl;
-          if (doc.targetFieldKey === 'saintekFormUrl' && !finalSaintekFormUrl) finalSaintekFormUrl = docUrl;
-          if (doc.targetFieldKey === 'soshumFormUrl' && !finalSoshumFormUrl) finalSoshumFormUrl = docUrl;
-          if (doc.targetFieldKey === 'leaderStatementUrl' && !finalLeaderStatementUrl) finalLeaderStatementUrl = docUrl;
-          if (doc.targetFieldKey === 'conflictOfInterestUrl' && !finalConflictOfInterestUrl) finalConflictOfInterestUrl = docUrl;
-          if (doc.targetFieldKey === 'informedConsentUrl' && !finalInformedConsentUrl) finalInformedConsentUrl = docUrl;
-          if (doc.targetFieldKey === 'researchInstrumentUrl' && !finalResearchInstrumentUrl) finalResearchInstrumentUrl = docUrl;
-          if (doc.targetFieldKey === 'supportingDocumentUrl' && !finalSupportingDocumentUrl) finalSupportingDocumentUrl = docUrl;
-
-          return {
-            id: docId,
-            documentType: doc.documentType,
-            fileName: doc.fileName,
-            filePath: doc.filePath,
-            fileSize: doc.fileSize,
-            mimeType: doc.mimeType,
-            uploadedById: sessionUser.id as string,
-          };
-        });
-
-        // Create application, nested documents, and initial status history in a single atomic database query
-        const application = await prisma.application.create({
-          data: {
-            applicationNumber,
-            title: title.trim(),
-            researchType: typeof researchType === 'string' ? researchType : null,
-            status: 'SUBMITTED',
-            researcherId: sessionUser.id as string,
-            secretariatDeadline,
-            panelType,
-            proposerName: proposerName.trim(),
-            institution: institution.trim(),
-            proposalUrl: finalProposalUrl,
-            saintekFormUrl: panelType === 'SAINTEK' ? finalSaintekFormUrl : null,
-            soshumFormUrl: panelType === 'SOSHUM' ? finalSoshumFormUrl : null,
-            leaderStatementUrl: finalLeaderStatementUrl,
-            conflictOfInterestUrl: finalConflictOfInterestUrl,
-            informedConsentUrl: finalInformedConsentUrl,
-            researchInstrumentUrl: panelType === 'SOSHUM' ? finalResearchInstrumentUrl : null,
-            supportingDocumentUrl: finalSupportingDocumentUrl,
-            documents: {
-              create: docsToCreate,
-            },
-            statusHistory: {
-              create: {
-                toStatus: 'SUBMITTED',
-                actorId: sessionUser.id as string,
-                deadlineAt: secretariatDeadline,
-              },
-            },
-          },
-        });
+        const applicationNumber = application.applicationNumber;
 
         // Safe recipient email lookup
         const recipientEmail =
@@ -258,12 +299,13 @@ export async function submitApplication(formData: FormData): Promise<SubmitAppli
         }
 
         revalidatePath('/applications');
+        revalidatePath('/admin/numbering');
 
         return { success: true, applicationId: application.id, applicationNumber };
       } catch (err) {
         const isUniqueCollision = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
         if (isUniqueCollision && attempt < MAX_RETRIES_ON_NUMBER_COLLISION) {
-          continue; // regenerate applicationNumber and retry
+          continue; // retry atomic counter allocation on rare concurrent collision
         }
         console.error('submitApplication attempt error:', err);
         return {

@@ -7,6 +7,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { finalizeApprovalWithDocument } from '@/lib/finalize-approval';
 import { generateEthicalClearancePdf } from '@/lib/pdf/ethical-clearance';
+import { sanitizeApplicationNumberForFile } from '@/lib/application-number';
 import EthicalClearanceEmail from '@/emails/EthicalClearanceEmail';
 
 const ApproveApplicationInput = z.object({
@@ -68,7 +69,7 @@ export async function approveApplication(input: z.infer<typeof ApproveApplicatio
     pdfBuffer,
     fileNamePrefix: 'ethical-clearance',
     emailSubject: `Persetujuan Etik - ${application.applicationNumber}`,
-    emailAttachmentName: `Ethical-Clearance-${application.applicationNumber}.pdf`,
+    emailAttachmentName: `Ethical-Clearance-${sanitizeApplicationNumberForFile(application.applicationNumber)}.pdf`,
     emailReact: EthicalClearanceEmail({
       researcherName: application.researcher.name,
       applicationNumber: application.applicationNumber,

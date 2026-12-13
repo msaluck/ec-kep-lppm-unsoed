@@ -339,3 +339,12 @@ model ApplicationMessage {
   @@index([applicationId])
   @@map("application_messages")
 }
+
+model SubmissionCounter {
+  panelType  PanelType @id
+  nextNumber Int       @default(1)
+  updatedAt  DateTime  @updatedAt
+  updatedBy  String?
+
+  @@map("submission_counters")
+}

@@ -7,6 +7,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { finalizeApprovalWithDocument } from '@/lib/finalize-approval';
 import { generateExemptionLetterPdf } from '@/lib/pdf/exemption-letter';
+import { sanitizeApplicationNumberForFile } from '@/lib/application-number';
 import ExemptionLetterEmail from '@/emails/ExemptionLetterEmail';
 
 const ApproveExemptionInput = z.object({
@@ -69,7 +70,7 @@ export async function approveExemption(
     pdfBuffer,
     fileNamePrefix: 'exemption-letter',
     emailSubject: `Surat Keterangan Bebas Kaji Etik - ${application.applicationNumber}`,
-    emailAttachmentName: `Exemption-Letter-${application.applicationNumber}.pdf`,
+    emailAttachmentName: `Exemption-Letter-${sanitizeApplicationNumberForFile(application.applicationNumber)}.pdf`,
     emailReact: ExemptionLetterEmail({
       researcherName: application.researcher.name,
       applicationNumber: application.applicationNumber,
